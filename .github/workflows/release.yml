@@ -38,20 +38,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release
 
-      - name: Create GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: coverage-gate
-          permission-contents: write
-          permission-workflows: write
-
-      - name: Update major version tag
-        env:
-          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+      - name: Check whether v1 tag needs updating
+        id: check-v1-tag
         run: |
           set -euo pipefail
 
@@ -64,19 +52,58 @@ jobs:
               tail -n 1 || true
           )"
 
-          if [[ "$latest_release_tag" == v1.* ]]; then
-            git tag --force v1 "$latest_release_tag"
+          echo "latest_release_tag=$latest_release_tag" >> "$GITHUB_OUTPUT"
 
-            auth_header="$(
-              printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0
-            )"
-
-            git \
-              -c http.https://github.com/.extraheader= \
-              -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth_header" \
-              push origin refs/tags/v1 --force
-
-            echo "Updated v1 to $latest_release_tag"
-          else
+          if [[ -z "$latest_release_tag" ]]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
             echo "No v1 release found; leaving v1 unchanged."
+            exit 0
           fi
+
+          latest_release_commit="$(
+            git rev-parse "refs/tags/${latest_release_tag}^{commit}"
+          )"
+
+          current_v1_commit="$(
+            git rev-parse --verify 'refs/tags/v1^{commit}' 2>/dev/null || true
+          )"
+
+          if [[ "$current_v1_commit" == "$latest_release_commit" ]]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            echo "v1 already points to $latest_release_tag."
+          else
+            echo "update=true" >> "$GITHUB_OUTPUT"
+            echo "v1 needs updating to $latest_release_tag."
+          fi
+
+      - name: Create GitHub App token
+        id: app-token
+        if: steps.check-v1-tag.outputs.update == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: coverage-gate
+          permission-contents: write
+
+      - name: Update major version tag
+        if: steps.check-v1-tag.outputs.update == 'true'
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          LATEST_RELEASE_TAG: ${{ steps.check-v1-tag.outputs.latest_release_tag }}
+        run: |
+          set -euo pipefail
+
+          git tag --force v1 "$LATEST_RELEASE_TAG"
+
+          auth_header="$(
+            printf 'x-access-token:%s' "$APP_TOKEN" | base64 -w0
+          )"
+
+          git \
+            -c http.https://github.com/.extraheader= \
+            -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth_header" \
+            push origin refs/tags/v1 --force
+
+          echo "Updated v1 to $LATEST_RELEASE_TAG"
