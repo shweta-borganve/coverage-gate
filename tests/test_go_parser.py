@@ -123,3 +123,61 @@ def test_parse_go_coverprofile_rejects_report_without_records(tmp_path):
 
     with pytest.raises(ValueError, match="Missing coverage records"):
         parse_go_coverprofile(str(report))
+
+
+def test_parse_go_coverprofile_rejects_missing_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="Coverage file not found"):
+        parse_go_coverprofile(str(tmp_path / "missing.out"))
+
+
+def test_parse_go_coverprofile_skips_blank_lines(tmp_path):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        "\nmode: count\n\nexample.go:1.1,2.2 2 1\n\n",
+        encoding="utf-8",
+    )
+
+    result = parse_go_coverprofile(str(report))
+
+    assert result.total_coverage == 100.0
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "example.go:0.1,2.2 2 1",
+        "example.go:1.0,2.2 2 1",
+        "example.go:2.1,1.2 2 1",
+        "example.go:1.1,2.0 2 1",
+        "example.go:1.1,2.2 2 -1",
+        ":1.1,2.2 2 1",
+    ],
+)
+def test_parse_go_coverprofile_rejects_invalid_record_values(tmp_path, record):
+    report = tmp_path / "coverage.out"
+    report.write_text(f"mode: count\n{record}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid Go coverage record"):
+        parse_go_coverprofile(str(report))
+
+
+def test_parse_go_coverprofile_rejects_whitespace_only_mode(tmp_path):
+    report = tmp_path / "coverage.out"
+    report.write_text("mode:   \n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsupported Go coverage mode"):
+        parse_go_coverprofile(str(report))
+
+
+def test_parse_go_coverprofile_merges_coverage_for_repeated_source_lines(tmp_path):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        "mode: count\n" "example.go:1.1,2.2 2 0\n" "example.go:1.1,2.2 2 1\n",
+        encoding="utf-8",
+    )
+
+    result = parse_go_coverprofile(str(report))
+
+    assert result.total_coverage == 50.0
+    assert result.file_coverage == {"example.go": 50.0}
+    assert result.line_coverage == {"example.go": {1: True, 2: True}}

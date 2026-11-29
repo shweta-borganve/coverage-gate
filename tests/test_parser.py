@@ -556,3 +556,111 @@ def test_parse_jacoco_line_coverage_does_not_guess_ambiguous_source_path(
 
     assert result == {"com/example/Foo.java": {1: True}}
     assert "Ambiguous coverage source path" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("content", "error"),
+    [
+        ("", "Empty LCOV coverage report."),
+        (
+            "SF:src/main.py\nDA:1,1",
+            "Missing end_of_record in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nDA:1\nend_of_record\n",
+            "Invalid DA record in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nDA:x,1\nend_of_record\n",
+            "Invalid line number or hit count in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nDA:0,1\nend_of_record\n",
+            "Invalid DA record in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nLF:invalid\nLH:0\nend_of_record\n",
+            "Invalid LF value in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nLF:1\nLH:invalid\nend_of_record\n",
+            "Invalid LH value in LCOV report.",
+        ),
+        (
+            "DA:1,1\nend_of_record\n",
+            "Missing line coverage data in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nend_of_record\n",
+            "Missing line coverage data in LCOV report.",
+        ),
+        (
+            "SF:src/main.py\nDA:1,1\nLF:2\nLH:1\nend_of_record\n",
+            "Invalid line coverage counts for src/main.py.",
+        ),
+        (
+            "SF:src/main.py\nLF:-1\nLH:0\nend_of_record\n",
+            "Invalid line coverage counts for src/main.py.",
+        ),
+        (
+            "SF:src/main.py\nLF:1\nLH:2\nend_of_record\n",
+            "Invalid line coverage counts for src/main.py.",
+        ),
+    ],
+)
+def test_parse_lcov_rejects_invalid_reports(tmp_path, content, error):
+    coverage_file = tmp_path / "invalid.info"
+    coverage_file.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=error):
+        parse_lcov(coverage_file)
+
+
+def test_parse_lcov_summary_only_record(tmp_path):
+    coverage_file = tmp_path / "summary.info"
+    coverage_file.write_text(
+        "SF:src/main.py\nLF:4\nLH:3\nend_of_record\n",
+        encoding="utf-8",
+    )
+
+    metrics = parse_lcov(coverage_file)
+
+    assert metrics.total_coverage == 75.0
+    assert metrics.file_coverage == {"src/main.py": 75.0}
+
+
+def test_parse_lcov_rejects_detailed_and_summary_records_for_same_source(tmp_path):
+    coverage_file = tmp_path / "ambiguous.info"
+    coverage_file.write_text(
+        """SF:src/main.py
+DA:1,1
+end_of_record
+SF:src/main.py
+LF:1
+LH:1
+end_of_record
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Ambiguous LCOV records"):
+        parse_lcov(coverage_file)
+
+
+def test_parse_lcov_rejects_repeated_summary_records(tmp_path):
+    coverage_file = tmp_path / "repeated-summary.info"
+    coverage_file.write_text(
+        """SF:src/main.py
+LF:1
+LH:1
+end_of_record
+SF:src/main.py
+LF:1
+LH:1
+end_of_record
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Ambiguous LCOV records"):
+        parse_lcov(coverage_file)

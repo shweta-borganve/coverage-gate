@@ -1,6 +1,7 @@
 import pytest
 
 from src.component_coverage import (
+    _normalize_component_path,
     evaluate_component_coverage,
     parse_component_thresholds,
 )
@@ -20,6 +21,36 @@ def test_parse_component_thresholds():
 
 def test_empty_configuration_returns_no_thresholds():
     assert parse_component_thresholds("") == []
+
+
+def test_empty_json_object_raises_error():
+    with pytest.raises(
+        ValueError,
+        match="must contain at least one component rule",
+    ):
+        parse_component_thresholds("{}")
+
+
+@pytest.mark.parametrize("path", [None, "", "   "])
+def test_normalize_component_path_rejects_empty_or_non_string_paths(path):
+    with pytest.raises(
+        ValueError,
+        match="Component paths must be non-empty strings",
+    ):
+        _normalize_component_path(path)
+
+
+def test_normalize_component_path_rejects_double_trailing_slash():
+    with pytest.raises(ValueError, match="Invalid component path"):
+        _normalize_component_path("src/api//")
+
+
+def test_duplicate_paths_after_normalization_raise_error():
+    with pytest.raises(
+        ValueError,
+        match="Duplicate component path after normalization: src",
+    ):
+        parse_component_thresholds('{"src/": 80, "src": 90}')
 
 
 @pytest.mark.parametrize(
