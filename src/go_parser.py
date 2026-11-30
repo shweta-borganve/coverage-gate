@@ -27,11 +27,9 @@ def parse_go_coverprofile(file_path: str) -> GoCoverageReport:
     records = content.splitlines()
     mode = None
 
-    total_statements = 0
-    covered_statements = 0
+    # Store unique blocks using their complete source positions.
+    blocks: dict[tuple[str, int, int, int, int], tuple[int, int]] = {}
 
-    file_totals: dict[str, int] = {}
-    file_covered: dict[str, int] = {}
     line_coverage: dict[str, dict[int, bool]] = {}
 
     record_pattern = re.compile(r"^(.+):(\d+)\.(\d+),(\d+)\.(\d+)\s+(\d+)\s+(\d+)$")
@@ -101,16 +99,35 @@ def parse_go_coverprofile(file_path: str) -> GoCoverageReport:
                 f"Invalid execution count for Go set mode at line {line_number}."
             )
 
-        is_covered = count > 0
+        block_key = (
+            filename,
+            start_line,
+            start_column,
+            end_line,
+            end_column,
+        )
 
-        total_statements += statements
-        file_totals[filename] = file_totals.get(filename, 0) + statements
+        if block_key in blocks:
+            previous_statements, previous_count = blocks[block_key]
 
-        if is_covered:
-            covered_statements += statements
-            file_covered[filename] = file_covered.get(filename, 0) + statements
+            if previous_statements != statements:
+                raise ValueError(
+                    f"Inconsistent statement count for duplicate Go coverage "
+                    f"block at line {line_number}."
+                )
 
+            if mode == "set":
+                merged_count = previous_count | count
+            else:
+                merged_count = previous_count + count
+
+            blocks[block_key] = (statements, merged_count)
+        else:
+            blocks[block_key] = (statements, count)
+
+        # Line-level coverage is maintained independently.
         lines = line_coverage.setdefault(filename, {})
+        is_covered = count > 0
 
         for source_line in range(start_line, end_line + 1):
             lines[source_line] = lines.get(source_line, False) or is_covered
@@ -118,8 +135,22 @@ def parse_go_coverprofile(file_path: str) -> GoCoverageReport:
     if mode is None:
         raise ValueError("Missing Go coverage mode declaration.")
 
-    if total_statements == 0:
+    if not blocks:
         raise ValueError("Missing coverage records in Go coverage report.")
+
+    total_statements = 0
+    covered_statements = 0
+
+    file_totals: dict[str, int] = {}
+    file_covered: dict[str, int] = {}
+
+    for (filename, _, _, _, _), (statements, count) in blocks.items():
+        total_statements += statements
+        file_totals[filename] = file_totals.get(filename, 0) + statements
+
+        if count > 0:
+            covered_statements += statements
+            file_covered[filename] = file_covered.get(filename, 0) + statements
 
     total_coverage = covered_statements / total_statements * 100
 

@@ -169,7 +169,7 @@ def test_parse_go_coverprofile_rejects_whitespace_only_mode(tmp_path):
         parse_go_coverprofile(str(report))
 
 
-def test_parse_go_coverprofile_merges_coverage_for_repeated_source_lines(tmp_path):
+def test_parse_go_coverprofile_merges_coverage_for_duplicate_blocks(tmp_path):
     report = tmp_path / "coverage.out"
     report.write_text(
         "mode: count\n" "example.go:1.1,2.2 2 0\n" "example.go:1.1,2.2 2 1\n",
@@ -178,6 +178,116 @@ def test_parse_go_coverprofile_merges_coverage_for_repeated_source_lines(tmp_pat
 
     result = parse_go_coverprofile(str(report))
 
-    assert result.total_coverage == 50.0
-    assert result.file_coverage == {"example.go": 50.0}
+    assert result.total_coverage == 100.0
+    assert result.file_coverage == {"example.go": 100.0}
     assert result.line_coverage == {"example.go": {1: True, 2: True}}
+
+
+@pytest.mark.parametrize(
+    ("mode", "first_count", "second_count", "expected_coverage"),
+    [
+        ("set", 0, 1, 100.0),
+        ("count", 0, 1, 100.0),
+        ("atomic", 0, 1, 100.0),
+    ],
+)
+def test_parse_go_coverprofile_merges_duplicate_blocks_in_all_modes(
+    tmp_path, mode, first_count, second_count, expected_coverage
+):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        f"mode: {mode}\n"
+        f"example.go:1.1,2.2 2 {first_count}\n"
+        f"example.go:1.1,2.2 2 {second_count}\n",
+        encoding="utf-8",
+    )
+
+    result = parse_go_coverprofile(str(report))
+
+    assert result.total_coverage == expected_coverage
+    assert result.file_coverage == {"example.go": expected_coverage}
+
+
+def test_parse_go_coverprofile_rejects_inconsistent_duplicate_statement_counts(
+    tmp_path,
+):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        "mode: count\n" "example.go:1.1,2.2 2 0\n" "example.go:1.1,2.2 3 1\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Inconsistent statement count"):
+        parse_go_coverprofile(str(report))
+
+
+def test_parse_go_coverprofile_preserves_statement_counts_for_overlapping_line_ranges(
+    tmp_path,
+):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        "mode: count\n" "example.go:1.1,3.2 2 0\n" "example.go:3.3,5.2 3 1\n",
+        encoding="utf-8",
+    )
+
+    result = parse_go_coverprofile(str(report))
+
+    assert result.total_coverage == 60.0
+    assert result.file_coverage == {"example.go": 60.0}
+    assert result.line_coverage == {
+        "example.go": {
+            1: False,
+            2: False,
+            3: True,
+            4: True,
+            5: True,
+        }
+    }
+
+
+def test_parse_go_coverprofile_handles_partially_covered_overlapping_line_ranges(
+    tmp_path,
+):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        "mode: count\n" "example.go:1.1,3.2 2 0\n" "example.go:3.3,4.2 1 1\n",
+        encoding="utf-8",
+    )
+
+    result = parse_go_coverprofile(str(report))
+
+    assert result.total_coverage == pytest.approx(100 / 3)
+    assert result.file_coverage == {"example.go": pytest.approx(100 / 3)}
+    assert result.line_coverage == {
+        "example.go": {
+            1: False,
+            2: False,
+            3: True,
+            4: True,
+        }
+    }
+
+
+def test_parse_go_coverprofile_keeps_file_coverage_consistent_with_total(
+    tmp_path,
+):
+    report = tmp_path / "coverage.out"
+    report.write_text(
+        "mode: count\n"
+        "first.go:1.1,2.2 2 0\n"
+        "first.go:1.1,2.2 2 1\n"
+        "second.go:1.1,2.2 2 0\n",
+        encoding="utf-8",
+    )
+
+    result = parse_go_coverprofile(str(report))
+
+    assert result.total_coverage == 50.0
+    assert result.file_coverage == {
+        "first.go": 100.0,
+        "second.go": 0.0,
+    }
+    assert result.line_coverage == {
+        "first.go": {1: True, 2: True},
+        "second.go": {1: False, 2: False},
+    }
