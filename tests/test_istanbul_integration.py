@@ -2,6 +2,10 @@ import json
 
 import pytest
 
+from src.istanbul_parser import (
+    parse_istanbul_branch_counts,
+    parse_istanbul_json,
+)
 from src.main import _parse_coverage_report
 from src.parser import CoverageMetrics, parse_line_coverage
 
@@ -50,12 +54,6 @@ def test_parse_line_coverage_supports_istanbul_json(tmp_path):
             2: False,
         }
     }
-
-
-from src.istanbul_parser import (
-    parse_istanbul_branch_counts,
-    parse_istanbul_json,
-)
 
 
 def _write_istanbul_report(tmp_path, report, filename="istanbul.json"):
