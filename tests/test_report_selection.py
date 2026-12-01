@@ -91,6 +91,31 @@ def test_xml_root_report_uses_jacoco_parser(tmp_path):
     go_parser.assert_not_called()
 
 
+def test_xml_root_coverage_session_uses_opencover_parser(tmp_path):
+    report = tmp_path / "coverage.xml"
+    report.write_text("<CoverageSession/>", encoding="utf-8")
+    expected = SimpleNamespace(total_coverage=90.0)
+
+    with (
+        patch("src.main.parse_opencover", return_value=expected) as opencover_parser,
+    ):
+        result = _parse_coverage_report(str(report))
+
+    assert result is expected
+    opencover_parser.assert_called_once_with(str(report))
+
+
+def test_xml_with_unsupported_root_raises_value_error(tmp_path):
+    report = tmp_path / "coverage.xml"
+    report.write_text("<UnknownReport/>", encoding="utf-8")
+
+    with pytest.raises(
+        ValueError,
+        match="Unsupported coverage XML root element: UnknownReport",
+    ):
+        _parse_coverage_report(str(report))
+
+
 @pytest.mark.parametrize(
     "extension",
     [".out", ".coverprofile"],

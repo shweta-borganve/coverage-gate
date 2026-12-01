@@ -292,3 +292,116 @@ def test_parse_opencover_resolves_module_relative_source_path(tmp_path):
     result = parse_line_coverage(str(report), root_dir=tmp_path)
 
     assert result == {"src/example.cs": {10: True}}
+
+
+def test_parse_opencover_rejects_missing_file(tmp_path):
+    report = tmp_path / "missing.xml"
+
+    with pytest.raises(FileNotFoundError, match="Coverage file not found"):
+        parse_opencover_xml(str(report))
+
+
+def test_parse_opencover_rejects_malformed_xml(tmp_path):
+    report = tmp_path / "malformed.xml"
+    report.write_text("<CoverageSession>", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid coverage XML file"):
+        parse_opencover_xml(str(report))
+
+
+def test_parse_opencover_rejects_unsupported_root(tmp_path):
+    report = tmp_path / "unsupported.xml"
+    report.write_text("<Coverage/>", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsupported OpenCover XML root"):
+        parse_opencover_xml(str(report))
+
+
+@pytest.mark.parametrize(
+    "file_xml",
+    [
+        '<File fullPath="src/example.cs"/>',
+        '<File uid="1"/>',
+    ],
+)
+def test_parse_opencover_rejects_invalid_file_entry(tmp_path, file_xml):
+    report = tmp_path / "invalid-file.xml"
+    report.write_text(
+        f"<CoverageSession><Modules><Module><Files>{file_xml}</Files>"
+        "</Module></Modules></CoverageSession>",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid file entry"):
+        parse_opencover_xml(str(report))
+
+
+def test_parse_opencover_rejects_conflicting_file_id(tmp_path):
+    report = tmp_path / "conflicting-file.xml"
+    report.write_text(
+        """
+        <CoverageSession>
+            <Modules>
+                <Module>
+                    <Files>
+                        <File uid="1" fullPath="src/first.cs"/>
+                        <File uid="1" fullPath="src/second.cs"/>
+                    </Files>
+                </Module>
+            </Modules>
+        </CoverageSession>
+        """,
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Conflicting file paths"):
+        parse_opencover_xml(str(report))
+
+
+def test_parse_opencover_rejects_missing_sequence_point_data(tmp_path):
+    report = tmp_path / "missing-sequence-data.xml"
+    report.write_text(
+        """
+        <CoverageSession>
+            <Modules>
+                <Module>
+                    <Files><File uid="1" fullPath="src/example.cs"/></Files>
+                    <SequencePoints><SequencePoint fileid="1" sl="10"/></SequencePoints>
+                </Module>
+            </Modules>
+        </CoverageSession>
+        """,
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing sequence point data"):
+        parse_opencover_xml(str(report))
+
+
+@pytest.mark.parametrize(
+    "line, visits",
+    [
+        ("invalid", "1"),
+        ("10", "invalid"),
+        ("-1", "1"),
+        ("10", "-1"),
+    ],
+)
+def test_parse_opencover_rejects_invalid_sequence_point_values(tmp_path, line, visits):
+    report = tmp_path / "invalid-sequence.xml"
+    _write_opencover_report(
+        report,
+        [("1", "src/example.cs")],
+        [("1", int(line) if line.lstrip("-").isdigit() else line, visits)],
+    )
+
+    with pytest.raises(ValueError, match="Invalid sequence point data"):
+        parse_opencover_xml(str(report))
+
+
+def test_parse_opencover_rejects_missing_modules(tmp_path):
+    report = tmp_path / "missing-modules.xml"
+    report.write_text("<CoverageSession/>", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Missing modules"):
+        parse_opencover_xml(str(report))

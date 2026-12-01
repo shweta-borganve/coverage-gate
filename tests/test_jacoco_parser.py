@@ -112,3 +112,127 @@ def test_parse_jacoco_branch_counts_rejects_negative_counts(tmp_path):
 
     with pytest.raises(ValueError, match="Invalid BRANCH coverage counts"):
         parse_jacoco_branch_counts(str(report))
+
+
+def test_parse_jacoco_xml_rejects_missing_file(tmp_path):
+    report = tmp_path / "missing.xml"
+
+    with pytest.raises(FileNotFoundError, match="Coverage file not found"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_malformed_xml(tmp_path):
+    report = tmp_path / "malformed.xml"
+    report.write_text("<report>", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid coverage XML file"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_missing_line_counts(tmp_path):
+    report = tmp_path / "missing-counts.xml"
+    report.write_text(
+        '<report><counter type="LINE" missed="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing LINE coverage counts"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_non_numeric_line_counts(tmp_path):
+    report = tmp_path / "invalid-counts.xml"
+    report.write_text(
+        '<report><counter type="LINE" missed="bad" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid LINE coverage counts"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_missing_source_filename(tmp_path):
+    report = tmp_path / "missing-source.xml"
+    report.write_text(
+        '<report><package name="src"><sourcefile>'
+        '<line nr="1" mi="0" ci="1"/>'
+        "</sourcefile></package>"
+        '<counter type="LINE" missed="0" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing source filename"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_missing_line_data(tmp_path):
+    report = tmp_path / "missing-line-data.xml"
+    report.write_text(
+        '<report><package name="src"><sourcefile name="example.py">'
+        '<line nr="1" mi="0"/>'
+        "</sourcefile></package>"
+        '<counter type="LINE" missed="0" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing line data"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_non_numeric_line_data(tmp_path):
+    report = tmp_path / "invalid-line-data.xml"
+    report.write_text(
+        '<report><package name="src"><sourcefile name="example.py">'
+        '<line nr="bad" mi="0" ci="1"/>'
+        "</sourcefile></package>"
+        '<counter type="LINE" missed="0" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid line data"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_xml_rejects_missing_source_file_data(tmp_path):
+    report = tmp_path / "no-source-data.xml"
+    report.write_text(
+        '<report><counter type="LINE" missed="1" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing source-file line data"):
+        parse_jacoco_xml(str(report))
+
+
+def test_parse_jacoco_branch_counts_rejects_duplicate_counters(tmp_path):
+    report = tmp_path / "duplicate-branches.xml"
+    report.write_text(
+        '<report><counter type="BRANCH" missed="1" covered="1"/>'
+        '<counter type="BRANCH" missed="2" covered="2"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="exactly one BRANCH counter"):
+        parse_jacoco_branch_counts(str(report))
+
+
+def test_parse_jacoco_branch_counts_rejects_missing_counts(tmp_path):
+    report = tmp_path / "missing-branch-counts.xml"
+    report.write_text(
+        '<report><counter type="BRANCH" missed="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Missing BRANCH coverage counts"):
+        parse_jacoco_branch_counts(str(report))
+
+
+def test_parse_jacoco_branch_counts_rejects_non_numeric_counts(tmp_path):
+    report = tmp_path / "invalid-branch-counts.xml"
+    report.write_text(
+        '<report><counter type="BRANCH" missed="bad" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid BRANCH coverage counts"):
+        parse_jacoco_branch_counts(str(report))

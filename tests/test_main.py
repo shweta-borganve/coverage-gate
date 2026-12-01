@@ -3,6 +3,8 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 import src.main as main_module
 from src.changed_coverage import ChangedCoverageReport
 from src.main import main
@@ -883,3 +885,181 @@ def test_action_skips_enforcement_for_valid_empty_pr_diff(
     assert "RESULT: PASSED" in captured.out
     assert "no changed executable lines" in summary
     assert "changed-lines-passed=skipped" in output
+
+
+def test_action_skips_history_when_output_path_is_missing(
+    monkeypatch, tmp_path, capsys
+):
+    configure_action_environment(monkeypatch, tmp_path)
+    configure_trend_environment(monkeypatch, tmp_path)
+    install_trend_summary_mock(monkeypatch)
+    monkeypatch.delenv("HISTORY_OUTPUT_PATH")
+
+    monkeypatch.setattr(
+        main_module,
+        "get_coverage_trend",
+        lambda **_kwargs: {
+            "available": False,
+            "direction": "no-history",
+            "previous_coverage": None,
+            "change": None,
+            "history": [85.0],
+            "records_count": 0,
+            "message": "No previous coverage history is available.",
+        },
+    )
+
+    result = main()
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "history output path is unavailable" in captured.out
+
+
+def test_action_continues_when_history_write_fails(monkeypatch, tmp_path, capsys):
+    configure_action_environment(monkeypatch, tmp_path)
+    configure_trend_environment(monkeypatch, tmp_path)
+    install_trend_summary_mock(monkeypatch)
+
+    monkeypatch.setattr(
+        main_module,
+        "get_coverage_trend",
+        lambda **_kwargs: {
+            "available": False,
+            "direction": "no-history",
+            "previous_coverage": None,
+            "change": None,
+            "history": [85.0],
+            "records_count": 0,
+            "message": "No previous coverage history is available.",
+        },
+    )
+
+    def fail_history_write(*_args, **_kwargs):
+        raise OSError("simulated history write failure")
+
+    monkeypatch.setattr(
+        main_module,
+        "write_history_record",
+        fail_history_write,
+    )
+
+    result = main()
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "Could not write coverage history" in captured.out
+    assert "simulated history write failure" in captured.out
+
+
+def test_parse_coverage_report_rejects_invalid_xml(tmp_path):
+    coverage_file = tmp_path / "invalid.xml"
+    coverage_file.write_text("<coverage>", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid coverage XML file"):
+        main_module._parse_coverage_report(str(coverage_file))
+
+
+def test_parse_coverage_report_rejects_unknown_xml_root(tmp_path):
+    coverage_file = tmp_path / "unknown.xml"
+    coverage_file.write_text("<unknown></unknown>", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Unsupported coverage XML root element"):
+        main_module._parse_coverage_report(str(coverage_file))
+
+
+def test_resolve_badge_output_path_rejects_path_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(
+        ValueError,
+        match="located inside GITHUB_WORKSPACE",
+    ):
+        main_module._resolve_badge_output_path(
+            str(workspace),
+            "../coverage.svg",
+        )
+
+
+def test_resolve_badge_output_path_rejects_workspace_directory(tmp_path):
+    with pytest.raises(
+        ValueError,
+        match="must be a file inside GITHUB_WORKSPACE",
+    ):
+        main_module._resolve_badge_output_path(
+            str(tmp_path),
+            ".",
+        )
+
+
+def test_action_logs_and_evaluates_configured_component_thresholds(
+    monkeypatch, tmp_path, capsys
+):
+    configure_action_environment(monkeypatch, tmp_path)
+
+    monkeypatch.setenv("COMPONENT_THRESHOLDS", '{"src/": 80}')
+
+    monkeypatch.setattr(
+        main_module,
+        "parse_line_coverage",
+        lambda *_args, **_kwargs: {
+            "src/example.py": {1: True, 2: False},
+        },
+    )
+    monkeypatch.setattr(
+        main_module,
+        "generate_summary",
+        lambda *_args, **_kwargs: "Action summary",
+    )
+
+    result = main()
+    captured = capsys.readouterr()
+
+    assert result == 1
+    assert "Configured 1 component coverage threshold(s)" in captured.out
+    assert "Component 'src': 50.0% vs threshold 80.0% — FAIL" in captured.out
+
+
+def test_action_logs_configured_baseline_and_max_regression(
+    monkeypatch, tmp_path, capsys
+):
+    configure_action_environment(monkeypatch, tmp_path)
+
+    monkeypatch.setenv("BASELINE_COVERAGE", "90")
+    monkeypatch.setenv("MAX_REGRESSION", "5")
+
+    result = main()
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "Baseline coverage: 90.00%" in captured.out
+
+
+def test_action_uses_unique_line_metrics_for_jacoco_report(monkeypatch, tmp_path):
+    workspace, _, _, _ = configure_action_environment(monkeypatch, tmp_path)
+
+    coverage_file = workspace / "coverage.xml"
+    coverage_file.write_text(
+        '<report><package name="src"><sourcefile name="example.py">'
+        '<line nr="1" mi="0" ci="1"/>'
+        '<line nr="2" mi="1" ci="0"/>'
+        "</sourcefile></package>"
+        '<counter type="LINE" missed="1" covered="1"/></report>',
+        encoding="utf-8",
+    )
+
+    expected_line_coverage = {
+        "src/example.py": {1: True, 2: False},
+    }
+    monkeypatch.setattr(
+        main_module,
+        "parse_line_coverage",
+        lambda *_args, **_kwargs: expected_line_coverage,
+    )
+
+    result = main()
+
+    assert result == 1

@@ -388,3 +388,178 @@ def test_get_coverage_trend_skips_corrupt_artifact(monkeypatch, capsys):
 
     assert trend["available"] is False
     assert "Skipping an invalid" in output
+
+
+@pytest.mark.parametrize("workflow_ref", [None, "", "   "])
+def test_workflow_path_returns_empty_for_invalid_reference(workflow_ref):
+    assert coverage_trend._workflow_path(workflow_ref) == ""
+
+
+def test_read_artifact_record_rejects_duplicate_matching_files():
+    archive_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(archive_buffer, "w") as archive:
+        archive.writestr(
+            coverage_trend.ARTIFACT_FILENAME,
+            json.dumps(make_record()),
+        )
+        archive.writestr(
+            f"nested/{coverage_trend.ARTIFACT_FILENAME}",
+            json.dumps(make_record()),
+        )
+
+    with pytest.raises(ValueError, match="exactly one"):
+        coverage_trend._read_artifact_record(archive_buffer.getvalue())
+
+
+def test_read_artifact_record_rejects_invalid_json():
+    archive_buffer = io.BytesIO()
+
+    with zipfile.ZipFile(archive_buffer, "w") as archive:
+        archive.writestr(
+            coverage_trend.ARTIFACT_FILENAME,
+            "{invalid json",
+        )
+
+    with pytest.raises(json.JSONDecodeError):
+        coverage_trend._read_artifact_record(archive_buffer.getvalue())
+
+
+def test_load_artifact_record_rejects_missing_download_url():
+    with pytest.raises(ValueError, match="missing its download URL"):
+        coverage_trend._load_artifact_record({}, "test-token")
+
+
+@pytest.mark.parametrize(
+    "response_data",
+    [
+        json.dumps([]).encode("utf-8"),
+        json.dumps({"artifacts": None}).encode("utf-8"),
+        json.dumps({"artifacts": {}}).encode("utf-8"),
+    ],
+)
+def test_get_coverage_trend_handles_invalid_artifact_list(monkeypatch, response_data):
+    monkeypatch.setattr(
+        coverage_trend,
+        "_github_request",
+        lambda *_args: response_data,
+    )
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=85.0,
+    )
+
+    assert trend["available"] is False
+    assert trend["direction"] == "unavailable"
+
+
+def test_get_coverage_trend_skips_malformed_artifact_metadata(monkeypatch):
+    record = make_record()
+    valid_artifact = make_artifact(record)
+    wrong_name = make_artifact(record)
+    wrong_name["name"] = "another-artifact"
+
+    artifacts = [
+        None,
+        "invalid",
+        wrong_name,
+        {"name": coverage_trend.DEFAULT_ARTIFACT_NAME, "expired": False},
+        {
+            **valid_artifact,
+            "workflow_run": None,
+        },
+        {
+            **valid_artifact,
+            "workflow_run": {
+                "id": 101,
+                "head_branch": "feature/other",
+            },
+        },
+    ]
+
+    monkeypatch.setattr(
+        coverage_trend,
+        "_github_request",
+        lambda *_args: json.dumps({"artifacts": artifacts}).encode("utf-8"),
+    )
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=85.0,
+    )
+
+    assert trend["available"] is False
+    assert trend["direction"] == "no-history"
+
+
+def test_get_coverage_trend_skips_record_with_mismatched_run_id(monkeypatch):
+    record = make_record()
+    record["run_id"] = 999
+    artifact = make_artifact(record, run_id="100")
+
+    responses = iter(
+        [
+            json.dumps({"artifacts": [artifact]}).encode("utf-8"),
+            make_artifact_zip(record),
+        ]
+    )
+    monkeypatch.setattr(
+        coverage_trend,
+        "_github_request",
+        lambda *_args: next(responses),
+    )
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=85.0,
+    )
+
+    assert trend["available"] is False
+    assert trend["direction"] == "no-history"
+
+
+def test_get_coverage_trend_skips_record_with_mismatched_commit_sha(monkeypatch):
+    record = make_record()
+    record["commit_sha"] = "different-sha"
+    artifact = make_artifact(record, run_id="100", commit_sha="abc123")
+
+    responses = iter(
+        [
+            json.dumps({"artifacts": [artifact]}).encode("utf-8"),
+            make_artifact_zip(record),
+        ]
+    )
+    monkeypatch.setattr(
+        coverage_trend,
+        "_github_request",
+        lambda *_args: next(responses),
+    )
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=85.0,
+    )
+
+    assert trend["available"] is False
+    assert trend["direction"] == "no-history"
