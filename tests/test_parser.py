@@ -528,7 +528,7 @@ def test_parse_jacoco_line_coverage_resolves_maven_source_path(tmp_path):
 
 
 def test_parse_jacoco_line_coverage_does_not_guess_ambiguous_source_path(
-    tmp_path, caplog
+    tmp_path, capsys
 ):
     for module in ("module-a", "module-b"):
         source_file = (
@@ -555,7 +555,7 @@ def test_parse_jacoco_line_coverage_does_not_guess_ambiguous_source_path(
     result = parse_line_coverage(str(coverage_file), root_dir=tmp_path)
 
     assert result == {"com/example/Foo.java": {1: True}}
-    assert "Ambiguous coverage source path" in caplog.text
+    assert "Ambiguous coverage source path" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

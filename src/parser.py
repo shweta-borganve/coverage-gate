@@ -14,6 +14,11 @@ from src.opencover_parser import parse_opencover_xml
 logger = configure_logger(__name__)
 
 
+def _xml_local_name(tag: str) -> str:
+    """Return an XML element name without its namespace."""
+    return tag.rsplit("}", 1)[-1]
+
+
 @dataclass
 class CoverageMetrics:
     total_coverage: float
@@ -48,7 +53,7 @@ def parse_cobertura(file_path: str) -> CoverageMetrics:
 
     root = tree.getroot()
 
-    if root.tag != "coverage":
+    if _xml_local_name(root.tag) != "coverage":
         logger.error("Unsupported coverage report root: %s", root.tag)
         raise ValueError(f"Unsupported coverage report root: {root.tag}")
 
@@ -77,30 +82,37 @@ def parse_cobertura(file_path: str) -> CoverageMetrics:
 
     file_lines: dict[str, dict[int, bool]] = {}
 
-    for class_element in root.iter("class"):
+    for class_element in (
+        element for element in root.iter() if _xml_local_name(element.tag) == "class"
+    ):
         filename = class_element.get("filename")
 
         if not filename:
             continue
 
-        for line_element in class_element.findall("./lines/line"):
-            number_text = line_element.get("number")
-            hits_text = line_element.get("hits")
+        for lines_element in (
+            child for child in class_element if _xml_local_name(child.tag) == "lines"
+        ):
+            for line_element in (
+                child for child in lines_element if _xml_local_name(child.tag) == "line"
+            ):
+                number_text = line_element.get("number")
+                hits_text = line_element.get("hits")
 
-            if number_text is None or hits_text is None:
-                continue
+                if number_text is None or hits_text is None:
+                    continue
 
-            try:
-                line_number = int(number_text)
-                hits = int(hits_text)
-            except ValueError:
-                continue
+                try:
+                    line_number = int(number_text)
+                    hits = int(hits_text)
+                except ValueError:
+                    continue
 
-            if line_number < 1 or hits < 0:
-                continue
+                if line_number < 1 or hits < 0:
+                    continue
 
-            lines = file_lines.setdefault(filename, {})
-            lines[line_number] = lines.get(line_number, False) or hits > 0
+                lines = file_lines.setdefault(filename, {})
+                lines[line_number] = lines.get(line_number, False) or hits > 0
 
     file_coverage = {
         filename: sum(lines.values()) / len(lines) * 100
@@ -735,7 +747,7 @@ def parse_line_coverage(
 
     root = tree.getroot()
 
-    if root.tag == "CoverageSession":
+    if _xml_local_name(root.tag) == "CoverageSession":
         logger.debug("Detected OpenCover XML for changed-line coverage.")
 
         _, opencover_file_lines = parse_opencover_xml(str(coverage_file))
@@ -752,7 +764,7 @@ def parse_line_coverage(
 
         return normalized_lines
 
-    if root.tag == "report":
+    if _xml_local_name(root.tag) == "report":
         logger.debug("Detected JaCoCo XML for changed-line coverage.")
 
         _, jacoco_file_lines = parse_jacoco_xml(str(coverage_file))
@@ -781,15 +793,20 @@ def parse_line_coverage(
 
         return normalized_lines
 
-    if root.tag != "coverage":
+    if _xml_local_name(root.tag) != "coverage":
         logger.error("Unsupported coverage report root: %s", root.tag)
         raise ValueError(f"Unsupported coverage report root: {root.tag}")
 
     source_paths = []
-    sources_element = root.find("sources")
+    sources_element = next(
+        (child for child in root if _xml_local_name(child.tag) == "sources"),
+        None,
+    )
 
     if sources_element is not None:
-        for source_element in sources_element.findall("source"):
+        for source_element in (
+            child for child in sources_element if _xml_local_name(child.tag) == "source"
+        ):
             source_text = (source_element.text or "").strip()
 
             if not source_text:
@@ -806,7 +823,9 @@ def parse_line_coverage(
 
     file_lines: dict[str, dict[int, bool]] = {}
 
-    for class_element in root.iter("class"):
+    for class_element in (
+        element for element in root.iter() if _xml_local_name(element.tag) == "class"
+    ):
         filename = class_element.get("filename")
 
         if not filename:
@@ -818,42 +837,47 @@ def parse_line_coverage(
             working_directory,
         )
 
-        for line_element in class_element.findall("./lines/line"):
-            number_text = line_element.get("number")
-            hits_text = line_element.get("hits")
+        for lines_element in (
+            child for child in class_element if _xml_local_name(child.tag) == "lines"
+        ):
+            for line_element in (
+                child for child in lines_element if _xml_local_name(child.tag) == "line"
+            ):
+                number_text = line_element.get("number")
+                hits_text = line_element.get("hits")
 
-            if number_text is None or hits_text is None:
-                logger.error(
-                    "Missing line number or hits in coverage XML file: %s",
-                    file_path,
-                )
-                raise ValueError(
-                    f"Missing line number or hits in coverage XML file: {file_path}"
-                )
+                if number_text is None or hits_text is None:
+                    logger.error(
+                        "Missing line number or hits in coverage XML file: %s",
+                        file_path,
+                    )
+                    raise ValueError(
+                        f"Missing line number or hits in coverage XML file: {file_path}"
+                    )
 
-            try:
-                line_number = int(number_text)
-                hits = int(hits_text)
-            except ValueError as error:
-                logger.error(
-                    "Invalid line number or hits in coverage XML file: %s",
-                    file_path,
-                )
-                raise ValueError(
-                    f"Invalid line number or hits in coverage XML file: {file_path}"
-                ) from error
+                try:
+                    line_number = int(number_text)
+                    hits = int(hits_text)
+                except ValueError as error:
+                    logger.error(
+                        "Invalid line number or hits in coverage XML file: %s",
+                        file_path,
+                    )
+                    raise ValueError(
+                        f"Invalid line number or hits in coverage XML file: {file_path}"
+                    ) from error
 
-            if line_number < 1 or hits < 0:
-                logger.error(
-                    "Invalid line number or hits in coverage XML file: %s",
-                    file_path,
-                )
-                raise ValueError(
-                    f"Invalid line number or hits in coverage XML file: {file_path}"
-                )
+                if line_number < 1 or hits < 0:
+                    logger.error(
+                        "Invalid line number or hits in coverage XML file: %s",
+                        file_path,
+                    )
+                    raise ValueError(
+                        f"Invalid line number or hits in coverage XML file: {file_path}"
+                    )
 
-            lines = file_lines.setdefault(normalized_filename, {})
-            lines[line_number] = lines.get(line_number, False) or hits > 0
+                lines = file_lines.setdefault(normalized_filename, {})
+                lines[line_number] = lines.get(line_number, False) or hits > 0
 
     logger.info(
         "Line coverage processed: %d source files found.",

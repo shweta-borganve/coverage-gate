@@ -10,6 +10,7 @@ def _write_opencover_report(
     report_path: Path,
     source_files: list[tuple[str, str]],
     sequence_points: list[tuple[str, int, int]],
+    namespace: str | None = None,
 ) -> None:
     """Create a minimal OpenCover XML report for testing."""
     files_xml = "".join(
@@ -22,9 +23,11 @@ def _write_opencover_report(
         for file_id, line, visits in sequence_points
     )
 
+    namespace_attribute = f' xmlns="{namespace}"' if namespace else ""
+
     report_path.write_text(
         f"""
-        <CoverageSession>
+        <CoverageSession{namespace_attribute}>
             <Modules>
                 <Module>
                     <Files>
@@ -75,6 +78,33 @@ def test_parse_opencover_line_coverage(tmp_path):
             10: True,
             11: False,
             12: True,
+        }
+    }
+
+
+def test_parse_namespaced_opencover_line_coverage(tmp_path):
+    source_file = tmp_path / "src" / "example.cs"
+    source_file.parent.mkdir(parents=True)
+    source_file.write_text("example source", encoding="utf-8")
+
+    report = tmp_path / "namespaced-coverage.xml"
+
+    _write_opencover_report(
+        report,
+        [("1", str(source_file))],
+        [
+            ("1", 10, 1),
+            ("1", 11, 0),
+        ],
+        namespace="https://example.com/opencover",
+    )
+
+    result = parse_line_coverage(str(report), root_dir=tmp_path)
+
+    assert result == {
+        "src/example.cs": {
+            10: True,
+            11: False,
         }
     }
 

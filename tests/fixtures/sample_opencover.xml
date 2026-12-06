@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CoverageSession xmlns="https://example.com/opencover">
+    <Modules>
+        <Module>
+            <ModulePath>C:\Projects\Example\bin\Example.dll</ModulePath>
+            <ModuleName>Example</ModuleName>
+            <Files>
+                <File uid="1" fullPath="src/Calculator.cs" />
+                <File uid="2" fullPath="src/Validator.cs" />
+            </Files>
+            <Classes>
+                <Class>
+                    <FullName>Example.Calculator</FullName>
+                    <Methods>
+                        <Method>
+                            <Name>Example.Calculator.Add</Name>
+                            <SequencePoints>
+                                <SequencePoint vc="5" uspid="1" ordinal="0" sl="10" sc="1" el="10" ec="20" fileid="1" />
+                                <SequencePoint vc="0" uspid="2" ordinal="1" sl="11" sc="1" el="11" ec="20" fileid="1" />
+                                <SequencePoint vc="3" uspid="3" ordinal="2" sl="12" sc="1" el="12" ec="20" fileid="1" />
+                            </SequencePoints>
+                            <BranchPoints>
+                                <BranchPoint vc="2" uspid="4" ordinal="0" path="0" offset="10" offsetend="20" sl="12" fileid="1" />
+                                <BranchPoint vc="0" uspid="5" ordinal="1" path="1" offset="10" offsetend="20" sl="12" fileid="1" />
+                            </BranchPoints>
+                        </Method>
+                    </Methods>
+                </Class>
+                <Class>
+                    <FullName>Example.Validator</FullName>
+                    <Methods>
+                        <Method>
+                            <Name>Example.Validator.IsValid</Name>
+                            <SequencePoints>
+                                <SequencePoint vc="1" uspid="6" ordinal="0" sl="20" sc="1" el="20" ec="25" fileid="2" />
+                            </SequencePoints>
+                            <BranchPoints>
+                                <BranchPoint vc="1" uspid="7" ordinal="0" path="0" offset="5" offsetend="15" sl="20" fileid="2" />
+                            </BranchPoints>
+                        </Method>
+                    </Methods>
+                </Class>
+            </Classes>
+        </Module>
+    </Modules>
+</CoverageSession>
