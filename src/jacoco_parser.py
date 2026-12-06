@@ -2,6 +2,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
+def _local_name(tag: str) -> str:
+    """Return an XML element name without its namespace."""
+    return tag.rsplit("}", 1)[-1]
+
+
 def _load_jacoco_root(file_path: str) -> ET.Element:
     """Load and validate the root of a JaCoCo XML report."""
     try:
@@ -11,7 +16,7 @@ def _load_jacoco_root(file_path: str) -> ET.Element:
     except ET.ParseError as error:
         raise ValueError(f"Invalid coverage XML file: {file_path}") from error
 
-    if root.tag != "report":
+    if _local_name(root.tag) != "report":
         raise ValueError(f"Unsupported JaCoCo XML root: {root.tag}")
 
     return root
@@ -24,7 +29,9 @@ def parse_jacoco_xml(
     root = _load_jacoco_root(file_path)
 
     line_counters = [
-        counter for counter in root.findall("counter") if counter.get("type") == "LINE"
+        counter
+        for counter in root
+        if _local_name(counter.tag) == "counter" and counter.get("type") == "LINE"
     ]
 
     if len(line_counters) != 1:
@@ -49,10 +56,14 @@ def parse_jacoco_xml(
     total_coverage = covered / (missed + covered) * 100
     file_lines: dict[str, dict[int, bool]] = {}
 
-    for package in root.findall("package"):
+    for package in (
+        element for element in root if _local_name(element.tag) == "package"
+    ):
         package_name = (package.get("name") or "").strip()
 
-        for source_file in package.findall("sourcefile"):
+        for source_file in (
+            element for element in package if _local_name(element.tag) == "sourcefile"
+        ):
             source_name = (source_file.get("name") or "").strip()
 
             if not source_name:
@@ -61,7 +72,9 @@ def parse_jacoco_xml(
             filename = f"{package_name}/{source_name}" if package_name else source_name
             lines = file_lines.setdefault(Path(filename).as_posix(), {})
 
-            for line_element in source_file.findall("line"):
+            for line_element in (
+                element for element in source_file if _local_name(element.tag) == "line"
+            ):
                 number_text = line_element.get("nr")
                 missed_instructions_text = line_element.get("mi")
                 covered_instructions_text = line_element.get("ci")
@@ -103,8 +116,8 @@ def parse_jacoco_branch_counts(file_path: str) -> tuple[int, int] | None:
 
     branch_counters = [
         counter
-        for counter in root.findall("counter")
-        if counter.get("type") == "BRANCH"
+        for counter in root
+        if _local_name(counter.tag) == "counter" and counter.get("type") == "BRANCH"
     ]
 
     if not branch_counters:

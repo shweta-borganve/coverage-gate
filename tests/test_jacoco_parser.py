@@ -6,6 +6,7 @@ from src.jacoco_parser import (
     parse_jacoco_branch_counts,
     parse_jacoco_xml,
 )
+from src.parser import parse_line_coverage
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
@@ -21,6 +22,61 @@ def test_parse_jacoco_xml_returns_overall_coverage_and_file_lines():
             1: True,
             2: False,
             3: True,
+        }
+    }
+
+
+def test_parse_jacoco_xml_supports_namespaced_report(tmp_path):
+    report = tmp_path / "namespaced.xml"
+    report.write_text(
+        """
+        <report xmlns="https://example.com/jacoco">
+            <package name="src">
+                <sourcefile name="example.py">
+                    <line nr="1" mi="0" ci="2"/>
+                    <line nr="2" mi="1" ci="0"/>
+                </sourcefile>
+            </package>
+            <counter type="LINE" missed="1" covered="1"/>
+        </report>
+        """,
+        encoding="utf-8",
+    )
+
+    total_coverage, file_lines = parse_jacoco_xml(str(report))
+
+    assert total_coverage == pytest.approx(50.0)
+    assert file_lines == {
+        "src/example.py": {
+            1: True,
+            2: False,
+        }
+    }
+
+
+def test_parse_line_coverage_supports_namespaced_jacoco_report(tmp_path):
+    report = tmp_path / "namespaced-jacoco.xml"
+    report.write_text(
+        """
+        <report xmlns="https://example.com/jacoco">
+            <package name="src">
+                <sourcefile name="example.py">
+                    <line nr="1" mi="0" ci="2"/>
+                    <line nr="2" mi="1" ci="0"/>
+                </sourcefile>
+            </package>
+            <counter type="LINE" missed="1" covered="1"/>
+        </report>
+        """,
+        encoding="utf-8",
+    )
+
+    result = parse_line_coverage(str(report), root_dir=tmp_path)
+
+    assert result == {
+        "src/example.py": {
+            1: True,
+            2: False,
         }
     }
 
@@ -77,6 +133,20 @@ def test_parse_jacoco_branch_counts_returns_covered_and_valid_counts(tmp_path):
     report.write_text(
         """
         <report>
+            <counter type="BRANCH" missed="2" covered="8"/>
+        </report>
+        """,
+        encoding="utf-8",
+    )
+
+    assert parse_jacoco_branch_counts(str(report)) == (8, 10)
+
+
+def test_parse_jacoco_branch_counts_supports_namespaced_report(tmp_path):
+    report = tmp_path / "namespaced-branches.xml"
+    report.write_text(
+        """
+        <report xmlns="https://example.com/jacoco">
             <counter type="BRANCH" missed="2" covered="8"/>
         </report>
         """,
