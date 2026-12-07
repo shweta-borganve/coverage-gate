@@ -254,6 +254,33 @@ def test_get_coverage_trend_handles_api_failure(monkeypatch, capsys):
     assert "GitHub API unavailable" in output
 
 
+def test_get_coverage_trend_handles_github_api_error(monkeypatch, capsys):
+    def fail_request(*_args, **_kwargs):
+        raise coverage_trend.GitHubAPIError(
+            "GitHub permission denied (HTTP 403).",
+            status_code=403,
+        )
+
+    monkeypatch.setattr(coverage_trend, "_github_request", fail_request)
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=85.0,
+    )
+
+    output = capsys.readouterr().out
+
+    assert trend["available"] is False
+    assert trend["direction"] == "unavailable"
+    assert trend["history"] == [85.0]
+    assert "GitHub permission denied" in output
+
+
 def test_get_coverage_trend_uses_matching_branch_and_workflow(monkeypatch):
     matching_record = make_record()
     wrong_branch_record = make_record(
@@ -563,3 +590,71 @@ def test_get_coverage_trend_skips_record_with_mismatched_commit_sha(monkeypatch)
 
     assert trend["available"] is False
     assert trend["direction"] == "no-history"
+
+
+def test_get_coverage_trend_finds_history_on_second_page(monkeypatch):
+    matching_record = make_record()
+    matching_artifact = make_artifact(matching_record)
+    requested_urls = []
+
+    first_page_artifacts = [{"name": "unrelated-artifact"} for _ in range(100)]
+
+    def fake_request(url, _token):
+        requested_urls.append(url)
+
+        if url.endswith("page=1"):
+            return json.dumps({"artifacts": first_page_artifacts}).encode("utf-8")
+
+        if url.endswith("page=2"):
+            return json.dumps({"artifacts": [matching_artifact]}).encode("utf-8")
+
+        if url == matching_artifact["archive_download_url"]:
+            return make_artifact_zip(matching_record)
+
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(coverage_trend, "_github_request", fake_request)
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=90.0,
+    )
+
+    assert trend["available"] is True
+    assert trend["previous_coverage"] == 85.0
+    assert trend["change"] == 5.0
+    assert any("page=1" in url for url in requested_urls)
+    assert any("page=2" in url for url in requested_urls)
+
+
+def test_get_coverage_trend_respects_maximum_artifact_pages(monkeypatch, capsys):
+    requested_urls = []
+
+    def fake_request(url, _token):
+        requested_urls.append(url)
+        return json.dumps({"artifacts": [{"name": "unrelated-artifact"}] * 100}).encode(
+            "utf-8"
+        )
+
+    monkeypatch.setattr(coverage_trend, "_github_request", fake_request)
+
+    trend = coverage_trend.get_coverage_trend(
+        token="test-token",
+        repository="owner/repo",
+        branch="main",
+        commit_sha="new-sha",
+        current_run_id="200",
+        workflow_ref="owner/repo/.github/workflows/ci.yml@refs/heads/main",
+        current_coverage=85.0,
+    )
+
+    output = capsys.readouterr().out
+
+    assert trend["available"] is False
+    assert len(requested_urls) == coverage_trend.MAX_ARTIFACT_PAGES
+    assert f"maximum of {coverage_trend.MAX_ARTIFACT_PAGES} pages" in output

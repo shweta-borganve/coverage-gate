@@ -38,6 +38,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release
 
+      - name: Smoke test the release action
+        id: release-smoke
+        uses: ./
+        with:
+          coverage-file: tests/fixtures/sample.xml
+          threshold: "80"
+          enable-pr-comment: "false"
+      - name: Verify release action output
+        env:
+          COVERAGE: ${{ steps.release-smoke.outputs.coverage }}
+        run: test "$COVERAGE" = "85.0"
+
       - name: Check whether v1 tag needs updating
         id: check-v1-tag
         run: |

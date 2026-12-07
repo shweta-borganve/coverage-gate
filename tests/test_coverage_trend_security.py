@@ -2,7 +2,7 @@ from urllib.request import Request
 
 import pytest
 
-from src import coverage_trend
+from src import coverage_trend, github_api
 
 
 def test_redirect_to_different_host_removes_authorization_header():
@@ -83,7 +83,7 @@ def test_github_request_rejects_oversized_response(monkeypatch):
             return FakeResponse()
 
     monkeypatch.setattr(
-        coverage_trend,
+        github_api,
         "build_opener",
         lambda *_args: FakeOpener(),
     )
@@ -114,7 +114,7 @@ def test_github_request_accepts_response_within_size_limit(monkeypatch):
             return FakeResponse()
 
     monkeypatch.setattr(
-        coverage_trend,
+        github_api,
         "build_opener",
         lambda *_args: FakeOpener(),
     )
