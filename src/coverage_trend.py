@@ -6,9 +6,9 @@ import math
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import quote, urlencode
 
+from src.github_api import GitHubAPIError, SafeRedirectHandler, github_request
 from src.logger_config import configure_logger
 
 logger = configure_logger(__name__)
@@ -17,39 +17,14 @@ ARTIFACT_FILENAME = "coverage-gate-history.json"
 DEFAULT_ARTIFACT_NAME = "coverage-gate-history"
 HISTORY_LIMIT = 10
 MAX_ARTIFACT_DOWNLOADS = 20
+MAX_ARTIFACT_PAGES = 10
 MAX_RECORD_SIZE = 64 * 1024
 MAX_RESPONSE_SIZE = 5 * 1024 * 1024
 SCHEMA_VERSION = 1
 
 
-def _origin(url):
-    """Return the security origin of a URL."""
-    parsed = urlsplit(url)
-
-    return (
-        parsed.scheme.lower(),
-        (parsed.hostname or "").lower(),
-        parsed.port,
-    )
-
-
-class _SafeRedirectHandler(HTTPRedirectHandler):
-    """Prevent credentials from being forwarded to a different origin."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        redirected_request = super().redirect_request(
-            req,
-            fp,
-            code,
-            msg,
-            headers,
-            newurl,
-        )
-
-        if redirected_request is not None and _origin(req.full_url) != _origin(newurl):
-            redirected_request.remove_header("Authorization")
-
-        return redirected_request
+# Keep the previous name available for existing internal references.
+_SafeRedirectHandler = SafeRedirectHandler
 
 
 def _workflow_path(workflow_ref):
@@ -145,24 +120,12 @@ def write_history_record(record, output_path):
 
 
 def _github_request(url, token):
-    """Send a bounded GitHub request without leaking credentials on redirects."""
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {token}",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Coverage-Gate",
-    }
-
-    request = Request(url, headers=headers, method="GET")
-    opener = build_opener(_SafeRedirectHandler())
-
-    with opener.open(request, timeout=15) as response:
-        response_data = response.read(MAX_RESPONSE_SIZE + 1)
-
-    if len(response_data) > MAX_RESPONSE_SIZE:
-        raise ValueError("GitHub response exceeds the maximum allowed size.")
-
-    return response_data
+    """Send a bounded GitHub request through the shared API handler."""
+    return github_request(
+        url,
+        token,
+        max_response_size=MAX_RESPONSE_SIZE,
+    )
 
 
 def _read_artifact_record(archive_data):
@@ -297,29 +260,42 @@ def get_coverage_trend(
     try:
         current_run_id = str(current_run_id)
         encoded_repository = quote(repository, safe="/")
-        query = urlencode(
-            {
-                "name": artifact_name,
-                "per_page": 100,
-                "page": 1,
-            }
-        )
+        artifacts = []
 
-        artifacts_url = (
-            f"{api_url.rstrip('/')}/repos/{encoded_repository}/actions/artifacts"
-            f"?{query}"
-        )
+        for page in range(1, MAX_ARTIFACT_PAGES + 1):
+            query = urlencode(
+                {
+                    "name": artifact_name,
+                    "per_page": 100,
+                    "page": page,
+                }
+            )
 
-        response_data = _github_request(artifacts_url, token)
-        response = json.loads(response_data.decode("utf-8"))
+            artifacts_url = (
+                f"{api_url.rstrip('/')}/repos/{encoded_repository}/actions/artifacts"
+                f"?{query}"
+            )
 
-        if not isinstance(response, dict):
-            raise TypeError("Unexpected response while listing artifacts.")
+            response_data = _github_request(artifacts_url, token)
+            response = json.loads(response_data.decode("utf-8"))
 
-        artifacts = response.get("artifacts")
+            if not isinstance(response, dict):
+                raise TypeError("Unexpected response while listing artifacts.")
 
-        if not isinstance(artifacts, list):
-            raise TypeError("GitHub returned an invalid artifact list.")
+            page_artifacts = response.get("artifacts")
+
+            if not isinstance(page_artifacts, list):
+                raise TypeError("GitHub returned an invalid artifact list.")
+
+            artifacts.extend(page_artifacts)
+
+            if len(page_artifacts) < 100:
+                break
+        else:
+            logger.warning(
+                "[Coverage Gate] Artifact search reached the maximum of %s pages.",
+                MAX_ARTIFACT_PAGES,
+            )
 
         candidates = []
 
@@ -384,6 +360,7 @@ def get_coverage_trend(
                 KeyError,
                 zipfile.BadZipFile,
                 json.JSONDecodeError,
+                GitHubAPIError,
             ) as error:
                 logger.warning(
                     "[Coverage Gate] Skipping an invalid or unavailable "
@@ -410,6 +387,7 @@ def get_coverage_trend(
         KeyError,
         zipfile.BadZipFile,
         json.JSONDecodeError,
+        GitHubAPIError,
     ) as error:
         logger.warning(
             "[Coverage Gate] WARNING: Could not retrieve coverage history: %s",

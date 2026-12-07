@@ -25,6 +25,7 @@ from src.enforcer import (
     enforce,
     enforce_changed_coverage,
 )
+from src.github_api import GitHubAPIError
 from src.go_parser import parse_go_coverprofile
 from src.istanbul_adapter import parse_istanbul
 from src.jacoco_adapter import parse_jacoco
@@ -246,7 +247,7 @@ def _process_coverage_trend(current_coverage: float):
 
         write_history_record(record, output_path)
 
-    except (OSError, ValueError, TypeError, KeyError) as error:
+    except (OSError, ValueError, TypeError, KeyError, GitHubAPIError) as error:
         logger.warning(
             "[Coverage Gate] WARNING: Could not write coverage history: %s",
             error,
@@ -296,6 +297,7 @@ def _publish_pr_comment(summary: str) -> None:
         TypeError,
         TimeoutError,
         subprocess.SubprocessError,
+        GitHubAPIError,
     ) as error:
         logger.warning(
             "[Coverage Gate] WARNING: Could not publish PR comment: %s",

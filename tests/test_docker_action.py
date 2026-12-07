@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from docker import entrypoint as docker_entrypoint
 from docker.entrypoint import resolve_coverage_path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -233,3 +234,148 @@ def test_resolve_coverage_path_rejects_symlink_outside_workspace(tmp_path):
         match="coverage-file must point to a file inside GITHUB_WORKSPACE",
     ):
         resolve_coverage_path(workspace, "coverage-link.xml")
+
+
+def test_composite_and_docker_changed_line_coverage_are_consistent(
+    monkeypatch,
+    tmp_path,
+):
+    """Both action entrypoints should report identical changed-line coverage."""
+    import json
+
+    from src import main as composite_main
+
+    consumer_workspace = tmp_path / "consumer-repository"
+    consumer_workspace.mkdir()
+
+    source_dir = consumer_workspace / "src"
+    source_dir.mkdir()
+
+    source_file = source_dir / "parser.py"
+    source_file.write_text(
+        "value = 1\n" "keep = True\n",
+        encoding="utf-8",
+    )
+
+    shutil.copy2(
+        ROOT_DIR / "tests" / "fixtures" / "per_file.xml",
+        consumer_workspace / "coverage.xml",
+    )
+
+    def git(*arguments):
+        return subprocess.run(
+            ["git", "-C", str(consumer_workspace), *arguments],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    git("init", "-q")
+    git("config", "user.name", "Coverage Gate Tests")
+    git("config", "user.email", "coverage-gate@example.com")
+    git("add", ".")
+    git("commit", "-m", "Base commit")
+
+    base_sha = git("rev-parse", "HEAD").stdout.strip()
+
+    source_file.write_text(
+        "value = 2\n" "keep = True\n",
+        encoding="utf-8",
+    )
+
+    git("add", ".")
+    git("commit", "-m", "Change covered source line")
+
+    head_sha = git("rev-parse", "HEAD").stdout.strip()
+
+    event_path = tmp_path / "event.json"
+    event_path.write_text(
+        json.dumps(
+            {
+                "pull_request": {
+                    "base": {"sha": base_sha},
+                    "head": {"sha": head_sha},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    composite_output = tmp_path / "composite-output.txt"
+    docker_output = tmp_path / "docker-output.txt"
+
+    summary_path = tmp_path / "summary.txt"
+
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(consumer_workspace))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_path))
+
+    monkeypatch.setenv("COVERAGE_FILE", "coverage.xml")
+    monkeypatch.setenv("COVERAGE_THRESHOLD", "75")
+    monkeypatch.setenv("WARNING_MARGIN", "5")
+    monkeypatch.setenv("CHANGED_LINES_THRESHOLD", "100")
+    monkeypatch.setenv("COMPONENT_THRESHOLDS", "")
+    monkeypatch.setenv("BASELINE_COVERAGE", "")
+    monkeypatch.setenv("MAX_REGRESSION", "5")
+
+    monkeypatch.setenv("PR_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("PR_BASE_SHA", base_sha)
+    monkeypatch.setenv("PR_HEAD_SHA", head_sha)
+
+    monkeypatch.setattr(
+        composite_main,
+        "_coverage_badge_enabled",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        composite_main,
+        "_coverage_trend_enabled",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        composite_main,
+        "_publish_pr_comment",
+        lambda summary: None,
+    )
+
+    monkeypatch.setenv("GITHUB_OUTPUT", str(composite_output))
+
+    composite_result = composite_main.run_action()
+
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+
+    monkeypatch.setenv("INPUT_COVERAGE-FILE", "coverage.xml")
+    monkeypatch.setenv("INPUT_THRESHOLD", "75")
+    monkeypatch.setenv("INPUT_CHANGED-LINES-THRESHOLD", "100")
+    monkeypatch.setenv("INPUT_WARNING-MARGIN", "5")
+    monkeypatch.setenv("INPUT_BASELINE-COVERAGE", "")
+    monkeypatch.setenv("INPUT_MAX-REGRESSION", "5")
+    monkeypatch.setenv("INPUT_COMPONENT-THRESHOLDS", "")
+    monkeypatch.setenv("INPUT_ENABLE-COVERAGE-BADGE", "false")
+
+    monkeypatch.setenv("GITHUB_OUTPUT", str(docker_output))
+
+    docker_result = docker_entrypoint.main()
+
+    def read_outputs(path):
+        return dict(
+            line.split("=", 1) for line in path.read_text(encoding="utf-8").splitlines()
+        )
+
+    composite_outputs = read_outputs(composite_output)
+    docker_outputs = read_outputs(docker_output)
+
+    assert composite_result == 0
+    assert docker_result == 0
+
+    assert composite_outputs["changed-lines-coverage"] == (
+        docker_outputs["changed-lines-coverage"]
+    )
+    assert composite_outputs["changed-lines-passed"] == (
+        docker_outputs["changed-lines-passed"]
+    )
+    assert composite_outputs["passed"] == docker_outputs["passed"]
+
+    assert composite_outputs["changed-lines-coverage"] == "100.0"
+    assert composite_outputs["changed-lines-passed"] == "true"
+    assert composite_outputs["passed"] == "true"

@@ -130,6 +130,27 @@ jobs:
         env:
           COVERAGE: ${{ steps.pass.outputs.coverage }}
         run: test "$COVERAGE" = "85.0"
+      - name: 🧩 Composite component threshold passes
+        id: component-pass
+        uses: ./
+        with:
+          coverage-file: tests/fixtures/per_file.xml
+          threshold: "75"
+          component-thresholds: '{"src/parser.py": 85}'
+      - name: 🔢 Verify Composite component coverage
+        env:
+          COVERAGE: ${{ steps.component-pass.outputs.coverage }}
+        run: test "$COVERAGE" = "80.0"
+      - name: 🧩 Composite component threshold fails
+        id: component-fail
+        continue-on-error: true
+        uses: ./
+        with:
+          coverage-file: tests/fixtures/per_file.xml
+          threshold: "75"
+          component-thresholds: '{"src/parser.py": 95}'
+      - name: 🎯 Verify Composite component failure
+        run: test "${{ steps.component-fail.outcome }}" = "failure"
       - name: 📉 Fails below threshold
         id: below
         continue-on-error: true
@@ -184,6 +205,50 @@ jobs:
         env:
           COVERAGE: ${{ steps.docker-pass.outputs.coverage }}
         run: test "$COVERAGE" = "85.0"
+      - name: 📈 Docker baseline within regression limit
+        id: docker-baseline-pass
+        uses: ./docker
+        with:
+          coverage-file: tests/fixtures/sample.xml
+          threshold: "80"
+          baseline-coverage: "89"
+          max-regression: "5"
+      - name: 🔢 Verify Docker baseline coverage
+        env:
+          COVERAGE: ${{ steps.docker-baseline-pass.outputs.coverage }}
+        run: test "$COVERAGE" = "85.0"
+      - name: 🔻 Docker fails on regression
+        id: docker-regression
+        continue-on-error: true
+        uses: ./docker
+        with:
+          coverage-file: tests/fixtures/sample.xml
+          threshold: "80"
+          baseline-coverage: "95"
+          max-regression: "5"
+      - name: 🎯 Verify Docker regression failure
+        run: test "${{ steps.docker-regression.outcome }}" = "failure"
+      - name: 🧩 Docker component threshold passes
+        id: docker-component-pass
+        uses: ./docker
+        with:
+          coverage-file: tests/fixtures/per_file.xml
+          threshold: "75"
+          component-thresholds: '{"src/parser.py": 85}'
+      - name: 🔢 Verify Docker component coverage
+        env:
+          COVERAGE: ${{ steps.docker-component-pass.outputs.coverage }}
+        run: test "$COVERAGE" = "80.0"
+      - name: 🧩 Docker component threshold fails
+        id: docker-component-fail
+        continue-on-error: true
+        uses: ./docker
+        with:
+          coverage-file: tests/fixtures/per_file.xml
+          threshold: "75"
+          component-thresholds: '{"src/parser.py": 95}'
+      - name: 🎯 Verify Docker component failure
+        run: test "${{ steps.docker-component-fail.outcome }}" = "failure"
       - name: 🕳️ Docker Action fails below threshold
         id: docker-fail
         continue-on-error: true

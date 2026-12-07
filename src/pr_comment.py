@@ -1,38 +1,25 @@
+"""Create or update Coverage Gate comments on GitHub pull requests."""
+
 import json
 from urllib.parse import quote
-from urllib.request import Request, urlopen
 
+from src.github_api import github_request
 from src.logger_config import configure_logger
 
 logger = configure_logger(__name__)
 
 COMMENT_MARKER = "<!-- coverage-gate -->"
+MAX_COMMENT_PAGES = 10
 
 
 def _github_request(url, token, method="GET", body=None):
-    """Send an authenticated request to the GitHub REST API."""
-    headers = {
-        "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {token}",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "Coverage-Gate",
-    }
-
-    data = None
-
-    if body is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(body).encode("utf-8")
-
-    request = Request(
+    """Send a request through the shared GitHub API handler."""
+    response_data = github_request(
         url,
-        data=data,
-        headers=headers,
+        token,
         method=method,
+        body=body,
     )
-
-    with urlopen(request, timeout=15) as response:
-        response_data = response.read()
 
     if not response_data:
         return None
@@ -42,9 +29,7 @@ def _github_request(url, token, method="GET", body=None):
 
 def _find_existing_comment(comments_url, token):
     """Find an existing Coverage Gate comment on the pull request."""
-    page = 1
-
-    while True:
+    for page in range(1, MAX_COMMENT_PAGES + 1):
         url = f"{comments_url}?per_page=100&page={page}"
         comments = _github_request(url, token)
 
@@ -58,7 +43,11 @@ def _find_existing_comment(comments_url, token):
         if len(comments) < 100:
             return None
 
-        page += 1
+    logger.warning(
+        "[Coverage Gate] PR comment search reached the maximum of %s pages.",
+        MAX_COMMENT_PAGES,
+    )
+    return None
 
 
 def publish_pr_comment(

@@ -615,7 +615,13 @@ def test_action_skips_pr_comment_when_disabled(monkeypatch, tmp_path):
     assert result == 0
 
 
-def test_action_continues_when_pr_comment_api_fails(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize(
+    "error_type",
+    [OSError, main_module.GitHubAPIError],
+)
+def test_action_continues_when_pr_comment_api_fails(
+    monkeypatch, tmp_path, capsys, error_type
+):
     configure_action_environment(monkeypatch, tmp_path)
 
     monkeypatch.setenv("PR_EVENT_NAME", "pull_request")
@@ -624,7 +630,7 @@ def test_action_continues_when_pr_comment_api_fails(monkeypatch, tmp_path, capsy
     monkeypatch.setenv("PR_NUMBER", "42")
 
     def fail_to_publish(**_kwargs):
-        raise OSError("GitHub API unavailable")
+        raise error_type("GitHub API unavailable")
 
     monkeypatch.setattr(
         main_module,

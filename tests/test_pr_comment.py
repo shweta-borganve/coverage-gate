@@ -1,31 +1,26 @@
 import json
-from unittest.mock import MagicMock
 
 import pytest
 
 from src import pr_comment
 
 
-def mock_response(data):
-    """Create a mock GitHub API response."""
-    response = MagicMock()
-    response.read.return_value = json.dumps(data).encode("utf-8")
-    response.__enter__.return_value = response
-    return response
-
-
 def test_publish_pr_comment_creates_new_comment(monkeypatch):
     requests = []
 
-    def fake_urlopen(request, timeout):
-        requests.append((request, timeout))
+    def fake_github_request(url, token, method="GET", body=None):
+        requests.append((url, token, method, body))
 
-        if request.method == "GET":
-            return mock_response([])
+        if method == "GET":
+            return json.dumps([]).encode("utf-8")
 
-        return mock_response({"id": 123})
+        return json.dumps({"id": 123}).encode("utf-8")
 
-    monkeypatch.setattr(pr_comment, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        pr_comment,
+        "github_request",
+        fake_github_request,
+    )
 
     result = pr_comment.publish_pr_comment(
         summary="Coverage: 85%",
@@ -37,14 +32,13 @@ def test_publish_pr_comment_creates_new_comment(monkeypatch):
     assert result == "created"
     assert len(requests) == 2
 
-    get_request, timeout = requests[0]
-    post_request, _ = requests[1]
+    get_request, post_request = requests
 
-    assert get_request.method == "GET"
-    assert post_request.method == "POST"
-    assert timeout == 15
+    assert get_request[2] == "GET"
+    assert post_request[2] == "POST"
+    assert get_request[1] == "test-token"
 
-    body = json.loads(post_request.data.decode("utf-8"))
+    body = post_request[3]
 
     assert pr_comment.COMMENT_MARKER in body["body"]
     assert "Coverage: 85%" in body["body"]
@@ -53,24 +47,25 @@ def test_publish_pr_comment_creates_new_comment(monkeypatch):
 def test_publish_pr_comment_updates_existing_comment(monkeypatch):
     requests = []
 
-    def fake_urlopen(request, timeout):
-        requests.append(request)
+    def fake_github_request(url, token, method="GET", body=None):
+        requests.append((url, token, method, body))
 
-        if request.method == "GET":
-            return mock_response(
-                [
-                    {
-                        "id": 456,
-                        "body": (
-                            f"{pr_comment.COMMENT_MARKER}\n" "Old coverage report"
-                        ),
-                    }
-                ]
-            )
+        if method == "GET":
+            comments = [
+                {
+                    "id": 456,
+                    "body": (f"{pr_comment.COMMENT_MARKER}\n" "Old coverage report"),
+                }
+            ]
+            return json.dumps(comments).encode("utf-8")
 
-        return mock_response({"id": 456})
+        return json.dumps({"id": 456}).encode("utf-8")
 
-    monkeypatch.setattr(pr_comment, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        pr_comment,
+        "github_request",
+        fake_github_request,
+    )
 
     result = pr_comment.publish_pr_comment(
         summary="Coverage: 90%",
@@ -81,9 +76,9 @@ def test_publish_pr_comment_updates_existing_comment(monkeypatch):
 
     assert result == "updated"
     assert len(requests) == 2
-    assert requests[1].method == "PATCH"
+    assert requests[1][2] == "PATCH"
 
-    body = json.loads(requests[1].data.decode("utf-8"))
+    body = requests[1][3]
 
     assert pr_comment.COMMENT_MARKER in body["body"]
     assert "Coverage: 90%" in body["body"]
@@ -134,3 +129,68 @@ def test_publish_pr_comment_rejects_unexpected_comments_response(monkeypatch):
             repository="owner/repo",
             pull_number=10,
         )
+
+
+def test_find_existing_comment_on_second_page(monkeypatch):
+    requested_urls = []
+
+    def fake_request(url, _token):
+        requested_urls.append(url)
+
+        if url.endswith("page=1"):
+            return [{}] * 100
+
+        return [
+            {
+                "id": 789,
+                "body": pr_comment.COMMENT_MARKER,
+            }
+        ]
+
+    monkeypatch.setattr(pr_comment, "_github_request", fake_request)
+
+    result = pr_comment._find_existing_comment(
+        "https://api.github.com/comments",
+        "test-token",
+    )
+
+    assert result == 789
+    assert len(requested_urls) == 2
+    assert "page=2" in requested_urls[1]
+
+
+def test_find_existing_comment_stops_on_short_page(monkeypatch):
+    requested_urls = []
+
+    def fake_request(url, _token):
+        requested_urls.append(url)
+        return [{}] * 50
+
+    monkeypatch.setattr(pr_comment, "_github_request", fake_request)
+
+    result = pr_comment._find_existing_comment(
+        "https://api.github.com/comments",
+        "test-token",
+    )
+
+    assert result is None
+    assert len(requested_urls) == 1
+
+
+def test_find_existing_comment_respects_maximum_page_limit(monkeypatch, capsys):
+    requested_urls = []
+
+    def fake_request(url, _token):
+        requested_urls.append(url)
+        return [{}] * 100
+
+    monkeypatch.setattr(pr_comment, "_github_request", fake_request)
+
+    result = pr_comment._find_existing_comment(
+        "https://api.github.com/comments",
+        "test-token",
+    )
+
+    assert result is None
+    assert len(requested_urls) == pr_comment.MAX_COMMENT_PAGES
+    assert f"maximum of {pr_comment.MAX_COMMENT_PAGES} pages" in capsys.readouterr().out
