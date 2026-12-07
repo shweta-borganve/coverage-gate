@@ -130,6 +130,89 @@ def test_github_request_retries_primary_rate_limit(monkeypatch):
     assert delays == [0]
 
 
+@pytest.mark.parametrize("status", [403, 429])
+def test_github_request_retries_secondary_rate_limit_after_retry_after(
+    monkeypatch,
+    status,
+):
+    headers = Message()
+    headers["Retry-After"] = "60"
+    body = b'{"message": "You have exceeded a secondary rate limit."}'
+
+    opener = FakeOpener(
+        [
+            make_http_error(status, headers, body),
+            FakeResponse(b"success"),
+        ]
+    )
+    delays = []
+
+    monkeypatch.setattr(github_api, "build_opener", lambda *_args: opener)
+    monkeypatch.setattr(github_api.time, "sleep", delays.append)
+
+    result = github_api.github_request(
+        "https://api.github.com/test",
+        "test-token",
+    )
+
+    assert result == b"success"
+    assert len(opener.calls) == 2
+    assert delays == [60]
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_github_request_stops_secondary_rate_limit_with_invalid_retry_after(
+    monkeypatch,
+    status,
+):
+    headers = Message()
+    headers["Retry-After"] = "invalid"
+    body = b'{"message": "You have exceeded a secondary rate limit."}'
+    opener = FakeOpener([make_http_error(status, headers, body)])
+    delays = []
+
+    monkeypatch.setattr(github_api, "build_opener", lambda *_args: opener)
+    monkeypatch.setattr(github_api.time, "sleep", delays.append)
+
+    with pytest.raises(
+        github_api.GitHubAPIError,
+        match="secondary rate limit.*Retry-After",
+    ):
+        github_api.github_request(
+            "https://api.github.com/test",
+            "test-token",
+        )
+
+    assert len(opener.calls) == 1
+    assert delays == []
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_github_request_stops_secondary_rate_limit_without_retry_after(
+    monkeypatch,
+    status,
+):
+    body = b'{"message": "You have exceeded a secondary rate limit."}'
+    opener = FakeOpener([make_http_error(status, body=body)])
+    delays = []
+
+    monkeypatch.setattr(github_api, "build_opener", lambda *_args: opener)
+    monkeypatch.setattr(github_api.time, "sleep", delays.append)
+
+    with pytest.raises(
+        github_api.GitHubAPIError,
+        match="secondary rate limit.*Retry-After",
+    ) as error:
+        github_api.github_request(
+            "https://api.github.com/test",
+            "test-token",
+        )
+
+    assert error.value.status_code == status
+    assert len(opener.calls) == 1
+    assert delays == []
+
+
 def test_github_request_reports_authentication_failure(monkeypatch):
     opener = FakeOpener([make_http_error(401)])
     monkeypatch.setattr(github_api, "build_opener", lambda *_args: opener)

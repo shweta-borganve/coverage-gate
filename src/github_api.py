@@ -1,6 +1,7 @@
 """Shared, secure and bounded GitHub REST API request handling."""
 
 import json
+import math
 import time
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -54,22 +55,37 @@ class SafeRedirectHandler(HTTPRedirectHandler):
         return redirected_request
 
 
-def _rate_limit_wait(headers):
-    """Return the server-requested retry delay, when available."""
+def _retry_after_wait(headers):
+    """Return a valid Retry-After delay, without using fallback delays."""
     retry_after = headers.get("Retry-After")
 
-    if retry_after:
+    if not retry_after:
+        return None
+
+    try:
+        delay = float(retry_after)
+        return max(0, delay) if math.isfinite(delay) else None
+    except ValueError:
         try:
-            return max(0, float(retry_after))
-        except ValueError:
-            try:
-                retry_time = parsedate_to_datetime(retry_after)
-                return max(
-                    0,
-                    (retry_time - datetime.now(UTC)).total_seconds(),
-                )
-            except (TypeError, ValueError, OverflowError):
-                pass
+            retry_time = parsedate_to_datetime(retry_after)
+
+            if retry_time.tzinfo is None:
+                return None
+
+            return max(
+                0,
+                (retry_time - datetime.now(UTC)).total_seconds(),
+            )
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+
+def _rate_limit_wait(headers):
+    """Return the server-requested retry delay, when available."""
+    retry_after = _retry_after_wait(headers)
+
+    if retry_after is not None:
+        return retry_after
 
     reset_time = headers.get("X-RateLimit-Reset")
 
@@ -99,6 +115,24 @@ def _is_rate_limited(error, response_body):
         message = ""
 
     return "rate limit" in message.lower() or "abuse detection" in message.lower()
+
+
+def _is_secondary_rate_limited(error, response_body):
+    """Identify GitHub secondary rate-limit responses."""
+    if error.code not in {403, 429}:
+        return False
+
+    try:
+        message = json.loads(response_body.decode("utf-8")).get("message", "")
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        message = ""
+
+    if not isinstance(message, str):
+        return False
+
+    message = message.lower()
+
+    return "secondary rate limit" in message or "abuse detection" in message
 
 
 def _retry_delay(attempt, headers=None):
@@ -160,8 +194,34 @@ def github_request(
 
         except HTTPError as error:
             response_body = error.read(65536)
+            secondary_rate_limited = _is_secondary_rate_limited(
+                error,
+                response_body,
+            )
             rate_limited = _is_rate_limited(error, response_body)
             retryable = error.code in RETRYABLE_STATUS_CODES or rate_limited
+
+            if secondary_rate_limited:
+                delay = _retry_after_wait(error.headers)
+
+                if delay is None:
+                    raise GitHubAPIError(
+                        "GitHub secondary rate limit exceeded. "
+                        "The response did not include a valid Retry-After "
+                        "header. GitHub recommends waiting at least 60 "
+                        "seconds before retrying.",
+                        status_code=error.code,
+                    ) from error
+
+                if not can_retry or attempt == MAX_ATTEMPTS:
+                    raise GitHubAPIError(
+                        "GitHub secondary rate limit exceeded. "
+                        "Automatic retry attempts are unavailable or exhausted.",
+                        status_code=error.code,
+                    ) from error
+
+                time.sleep(delay)
+                continue
 
             if not can_retry or not retryable or attempt == MAX_ATTEMPTS:
                 if error.code == 401:
