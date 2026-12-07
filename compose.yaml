@@ -1,8 +1,10 @@
-
 services:
   tests:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_GIT: "true"
     volumes:
       - .:/app
     working_dir: /app
-    entrypoint: ["python", "-m", "pytest"] 
+    entrypoint: ["python", "-m", "pytest"]

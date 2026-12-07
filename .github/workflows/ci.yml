@@ -195,6 +195,16 @@ jobs:
         run: docker run --rm coverage-gate:ci tests/fixtures/sample.xml 80
       - name: 🧪 Run tests in the container
         run: docker compose run --build --rm tests
+      - name: 🐍 Set up Python for Docker integration tests
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: 📦 Install test dependencies
+        run: pip install -r requirements-dev.txt
+      - name: 🧪 Run Docker integration tests on runner
+        run: python -m pytest tests/test_docker_action.py -rs
       - name: 🐳 Run Docker Action successfully
         id: docker-pass
         uses: ./docker
