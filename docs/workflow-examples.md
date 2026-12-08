@@ -1,8 +1,8 @@
 # GitHub Actions Workflow Examples
 
-These examples show how to generate coverage reports and run Coverage Gate for Python, Java, JavaScript/TypeScript, Go, and .NET projects.
+These examples show how to generate coverage reports and run Coverage Gate in Python, Java, JavaScript/TypeScript, Go, and .NET projects.
 
-All examples use the Coverage Gate Composite Action. Replace `@main` with `@v1` after the next stable release updates the major-version tag.
+All examples use the Coverage Gate Composite Action with the published `@v1` version.
 
 ## 1. Python — Cobertura XML
 
@@ -40,7 +40,7 @@ jobs:
         run: pytest --cov --cov-report=xml:coverage.xml
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: coverage.xml
           threshold: "80"
@@ -105,7 +105,7 @@ jobs:
         run: mvn -B verify
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: target/site/jacoco/jacoco.xml
           threshold: "80"
@@ -157,7 +157,7 @@ jobs:
         run: npx jest --coverage --coverageReporters=text --coverageReporters=lcov
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: coverage/lcov.info
           threshold: "80"
@@ -194,7 +194,7 @@ jobs:
         run: go test ./... -coverprofile=coverage.out
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: coverage.out
           threshold: "80"
@@ -247,7 +247,7 @@ jobs:
             /p:CoverletOutput=TestResults/Coverage/
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: TestResults/Coverage/coverage.opencover.xml
           threshold: "80"
@@ -256,12 +256,14 @@ jobs:
 
 ## Permissions
 
-The examples grant:
+The examples use these GitHub Actions permissions:
 
-- `contents: read` for checking out repository code.
-- `pull-requests: write` for Coverage Gate pull request comments.
+| Permission | Purpose |
+|---|---|
+| `contents: read` | Allows repository checkout |
+| `pull-requests: write` | Allows Coverage Gate to create or update pull request comments |
 
-If you disable pull request comments, remove `pull-requests: write` and the `github-token` input.
+If you disable pull request comments, you can remove `pull-requests: write` and the `github-token` input.
 
 ## Important Notes
 
@@ -271,5 +273,5 @@ If you disable pull request comments, remove `pull-requests: write` and the `git
 - Branch coverage is reported separately when available; it is not currently enforced.
 - Changed-line coverage enforcement applies to pull requests.
 - The Docker Action does not currently support OpenCover XML or Istanbul / NYC JSON. Use the Composite Action for those formats.
-- These are workflow templates, not end-to-end tested sample applications. Adjust SDK versions, test commands, project paths, and report paths for your repository.
+- These examples are workflow templates, not end-to-end tested sample applications. Adjust SDK versions, test commands, project paths, and report paths for your repository.
 - The JavaScript example uses Jest. Adapt the configuration and test command if your project uses another test runner.

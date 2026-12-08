@@ -2,98 +2,107 @@
 
 ## Goal
 
-A free, local-first, fork-safe PR coverage gate with no external service.
-Build the basics first, then add small unique features, each shippable and
-testable on its own.
+Build a free, local-first, fork-safe GitHub Action that checks code coverage without requiring an external service.
+
+Keep the implementation lightweight, maintain backward compatibility, and make every improvement independently useful and testable.
 
 ## Principles
 
-- Keep existing inputs and behavior working unless a change is documented.
-- One small, independently useful feature per release.
-- Coverage thresholds and regressions are measured in percentage points.
-- Prefer explicit configuration. Auto-detect only when unambiguous.
-- Keep GitHub permissions minimal; treat fork PRs as untrusted.
+- Preserve existing inputs and behavior unless a change is documented.
+- Keep GitHub permissions minimal.
+- Treat pull requests from forks as untrusted.
+- Prefer explicit configuration over ambiguous auto-detection.
+- Measure coverage thresholds and regressions in percentage points.
+- Keep documentation, tests, and supported behavior consistent.
 
-## Tier 1: Basics
+## Current Capabilities
 
-### 1. Stabilize current behavior
+The following features are implemented:
 
-- Document Cobertura behavior, input defaults, and failure cases.
-- Test threshold/regression equality, invalid values, missing reports,
-  malformed XML, and out-of-range `line-rate`.
-- Keep the composite action; no Docker migration without a measured benefit.
+- Overall line coverage thresholds.
+- Component-specific coverage thresholds.
+- Changed-line coverage enforcement for pull requests (when changed-line data is available).
+- Coverage regression detection using a configured baseline.
+- Multiple coverage report formats and report merging.
+- Branch coverage reporting without branch enforcement.
+- GitHub Actions job summaries.
+- Optional pull request coverage comments.
+- Optional coverage history tracking using GitHub Actions artifacts.
+- SVG coverage badge generation.
+- Composite and Docker Actions.
+- Workspace and symlink safety checks.
 
-**Done when:** existing CLI/action inputs work unchanged and the documented
-test and lint commands pass in CI.
+Supported report formats:
 
-### 2. GitHub run summary
+- Cobertura XML
+- JaCoCo XML
+- OpenCover XML
+- LCOV
+- coverage.py JSON
+- Go coverprofile
+- Istanbul / NYC JSON
 
-- Write coverage, threshold, status, warning, and regression details to
-  `$GITHUB_STEP_SUMMARY` (needs no token or extra permissions).
+The Docker Action supports a smaller subset of these formats. See [Compatibility](compatibility.md).
 
-**Done when:** tests cover pass, fail, warning, and regression output, and the
-CLI still works when `GITHUB_STEP_SUMMARY` is unset.
+## Future Improvements
 
-### 3. Per-file coverage data
+### 1. Fork-safe reporting
 
-- Extend the parser to expose per-file line hit data for Cobertura.
-- Keep total-coverage behavior unchanged.
+- Run the coverage gate with read-only permissions in `pull_request` workflows.
+- Upload a small, validated coverage result artifact.
+- Use a separate privileged `workflow_run` reporter when a pull request comment is required.
+- Never check out or execute fork code in the privileged reporter.
+- Validate the workflow run, pull request, commit SHA, and artifact schema.
 
-**Done when:** fixtures verify per-file percentages and uncovered line numbers.
+**Completion criteria:**
+- Fork pull requests work without repository secrets.
+- Invalid or mismatched artifacts are rejected.
+- Repeated runs update a single pull request comment.
+- Example workflows use minimal permissions.
 
-### 4. Additional report formats
+### 2. Trusted coverage baselines
 
-- Add a small parser interface returning the normalized metrics.
-- Add LCOV, then coverage.py JSON, then JaCoCo XML, one per change.
-- Explicit report path only.
+- Define reliable baseline storage and retrieval.
+- Decide how baselines are associated with branches and commits.
+- Define retention and missing-baseline behavior.
+- Restrict who can update trusted baselines.
+- Keep manual `baseline-coverage` configuration supported.
 
-**Done when:** each format has a fixture and tests for empty, malformed,
-missing-data, and invalid-value reports, and existing threshold tests pass
-unchanged.
+Do not use GitHub Actions cache as permanent coverage history storage.
 
-## Tier 2: Unique features (after Tier 1)
+### 3. Security hardening
 
-### 5. Changed-code coverage report
+- Review dependencies and container base images.
+- Evaluate running the Docker Action as a non-root user.
+- Continue testing path and symlink protections.
+- Review GitHub workflow permissions.
+- Document security assumptions and limitations accurately.
 
-- Read the PR diff and list uncovered changed lines, ranked by uncovered
-  changed lines per file. Show raw counts.
-- Report-only first; no gating. Say "not available" when line data is missing.
+### 4. Broader compatibility testing
 
-**Done when:** base/head fixtures verify line mapping, ranking, and
-added/deleted/renamed files.
+- Expand operating-system and runner compatibility testing.
+- Test supported report formats against real-world repositories.
+- Keep valid and invalid parser fixtures.
+- Test Composite and Docker behavior independently.
 
-### 6. Fork-safe reporting kit
+### 5. Opt-in report discovery
 
-- The gate runs unprivileged in `pull_request` and uploads a small result
-  artifact (coverage, status, PR number, head SHA).
-- Optional `workflow_run` reporter posts or updates one PR comment. It never
-  checks out fork code and validates run, PR, SHA, and artifact schema.
-- Ship example workflows with minimal `permissions`.
+- Consider supporting `coverage-file: auto`.
+- Proceed only when exactly one supported report is found.
+- Fail clearly when no report or multiple reports are found.
+- Keep explicit report paths supported and preferred.
 
-**Done when:** fork PRs run with a read-only token and no secrets, the reporter
-rejects mismatched or malformed artifacts, and repeated runs update one comment.
+**Completion criteria:**
+- Tests cover zero, one, and multiple matching reports.
+- Explicit paths override automatic discovery.
 
-### 7. Opt-in report discovery
+## Out of Scope
 
-- `coverage-file: auto` proceeds only when exactly one supported report is
-  found; otherwise fail and list candidates.
+- Guessing between multiple coverage reports.
+- Claiming zero-day or cryptographic isolation without a defined threat model.
+- Complexity or churn-weighted risk scores before existing coverage reporting demonstrates a clear need.
+- Adding external services, databases, or dashboards without a strong project requirement.
 
-**Done when:** tests cover one, none, and multiple matches, and explicit paths
-override discovery.
+## Contributing
 
-## Later (needs design first)
-
-- **Trusted baselines:** decide durable storage, branch key, retention,
-  missing-baseline behavior, and trusted writers. Do not use Actions cache as
-  durable history. Manual `baseline-coverage` stays supported.
-- **Security hardening:** dependency/base-image scanning, non-root runtime, and
-  minimal workflow permissions.
-- **Docker packaging:** only with a runner compatibility matrix and measured
-  comparison against the composite action.
-
-## Out of scope
-
-- Guessing among multiple reports.
-- Zero-day or cryptographic isolation claims without a specific threat model.
-- Complexity or churn-weighted risk scores before changed-line reporting
-  proves useful.
+Contributions should preserve backward compatibility, include automated tests, update relevant documentation, and pass the project's CI and code-quality checks.
