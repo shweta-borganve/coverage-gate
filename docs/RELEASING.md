@@ -1,31 +1,44 @@
 # Releasing
 
-Coverage Gate releases are automated through GitHub Actions and
-[semantic-release](https://github.com/semantic-release/semantic-release).
+Coverage Gate uses [semantic-release](https://github.com/semantic-release/semantic-release)
+to automate GitHub releases.
 
 ## Release process
 
 1. Merge changes into `main`.
 2. A push to `main` starts `.github/workflows/release.yml`.
-3. `semantic-release` analyzes commit messages and determines the next version.
+3. `semantic-release` analyzes Conventional Commits and determines the next version.
 4. It creates the version tag and publishes a GitHub Release with generated notes.
-5. The workflow runs a smoke test against the released action.
-6. If the floating `v1` tag does not already point to the latest `v1.x.y` release, the workflow updates it.
+5. The workflow runs a smoke test using `uses: ./`. This tests the local repository checkout, not the published action.
+6. The smoke test verifies that the action reports coverage as `85.0`.
+7. If needed, the workflow updates the floating `v1` tag to the latest `v1.x.y` release.
 
-The smoke test runs after publishing. It checks the sample coverage report
-and verifies that the action outputs `85.0`.
+## Published-action verification
+
+The workflow's `uses: ./` test does not verify the published `@v1` action.
+
+To verify a published release, use a separate test workflow or consumer repository that references the published version, for example:
+
+`shweta-borganve/coverage-gate@v1`
+
+Check that the action runs successfully and produces the expected outputs.
 
 ## Commit messages
 
-Use Conventional Commits so semantic-release can determine the release type:
+Use Conventional Commits:
 
 - `fix:` — patch release
 - `feat:` — minor release
 - Breaking changes — major release
 - Documentation, tests, and maintenance changes normally do not trigger a release.
 
-For breaking changes, include `BREAKING CHANGE:` in the commit message
-or use the appropriate Conventional Commit syntax.
+For breaking changes, include `BREAKING CHANGE:` in the commit message or use the appropriate Conventional Commit syntax.
+
+## Recovery
+
+- **Release failure:** Check the failed GitHub Actions step and fix the underlying issue. Correct the problem and push a suitable commit to `main` to retry the workflow. Check GitHub Releases and tags before retrying to avoid creating an unintended release.
+- **Published-action smoke-test failure:** The GitHub Release may already exist because publishing happens first. The later `v1` tag update is skipped when the smoke test fails. Investigate the failure, verify the published `v1.x.y` version separately, and update `v1` only after confirming the release is safe. Do not assume the release was rolled back.
+- **Hotfix:** Fix the issue, add or update tests, and merge a `fix:` commit into `main`. Check the resulting patch release and verify the published action before relying on it.
 
 ## GitHub configuration
 
@@ -35,10 +48,8 @@ The release workflow requires:
 - `RELEASE_APP_CLIENT_ID` — repository or organization variable.
 - `RELEASE_APP_PRIVATE_KEY` — repository or organization secret.
 
-The GitHub App must have **Contents: read and write** access to the
-`coverage-gate` repository. Its token is used to update the `v1` tag.
+The GitHub App needs **Contents: read and write** access to the `coverage-gate` repository. Its token updates the floating `v1` tag.
 
 ## Version history
 
-GitHub Releases are the source of truth for published versions and release
-notes. A separate `CHANGELOG.md` is not maintained.
+GitHub Releases are the source of truth for published versions and release notes. A separate `CHANGELOG.md` is not maintained.
