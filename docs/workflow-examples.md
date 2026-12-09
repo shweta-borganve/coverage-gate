@@ -1,12 +1,12 @@
 # GitHub Actions Workflow Examples
 
-These examples show how to generate coverage reports and run Coverage Gate for Python, Java, JavaScript/TypeScript, Go, and .NET projects.
+Examples for Python, Java, JavaScript/TypeScript, Go, and .NET using Coverage Gate.
 
-All examples use the Coverage Gate Composite Action. Replace `@main` with `@v1` after the next stable release updates the major-version tag.
+The examples use current major versions of GitHub Actions. For production, pin actions to verified full commit SHAs instead of relying only on version tags.
 
 ## 1. Python — Cobertura XML
 
-**Coverage report:** `coverage.xml`
+**Report:** `coverage.xml`
 
 ```yaml
 name: Python Coverage
@@ -24,9 +24,9 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -40,7 +40,7 @@ jobs:
         run: pytest --cov --cov-report=xml:coverage.xml
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: coverage.xml
           threshold: "80"
@@ -49,9 +49,9 @@ jobs:
 
 ## 2. Java — JaCoCo XML
 
-**Coverage report:** `target/site/jacoco/jacoco.xml`
+**Report:** `target/site/jacoco/jacoco.xml`
 
-Add the JaCoCo Maven plugin inside the `build/plugins` section of your `pom.xml`:
+Add the JaCoCo plugin inside `build/plugins` in `pom.xml`:
 
 ```xml
 <plugin>
@@ -75,8 +75,6 @@ Add the JaCoCo Maven plugin inside the `build/plugins` section of your `pom.xml`
 </plugin>
 ```
 
-Java workflow:
-
 ```yaml
 name: Java Coverage
 
@@ -93,30 +91,30 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
           cache: maven
 
-      - name: Build, test, and generate JaCoCo report
+      - name: Build, test, and generate report
         run: mvn -B verify
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: target/site/jacoco/jacoco.xml
           threshold: "80"
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-## 3. JavaScript and TypeScript — LCOV
+## 3. JavaScript / TypeScript — LCOV
 
-**Coverage report:** `coverage/lcov.info`
+**Report:** `coverage/lcov.info`
 
-Configure Jest to generate LCOV coverage output:
+Configure Jest:
 
 ```javascript
 module.exports = {
@@ -124,8 +122,6 @@ module.exports = {
   coverageReporters: ["text", "lcov"],
 };
 ```
-
-JavaScript and TypeScript workflow:
 
 ```yaml
 name: JavaScript Coverage
@@ -143,9 +139,9 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: npm
@@ -157,7 +153,7 @@ jobs:
         run: npx jest --coverage --coverageReporters=text --coverageReporters=lcov
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: coverage/lcov.info
           threshold: "80"
@@ -166,7 +162,7 @@ jobs:
 
 ## 4. Go — Coverprofile
 
-**Coverage report:** `coverage.out`
+**Report:** `coverage.out`
 
 ```yaml
 name: Go Coverage
@@ -184,9 +180,9 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.23"
 
@@ -194,7 +190,7 @@ jobs:
         run: go test ./... -coverprofile=coverage.out
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: coverage.out
           threshold: "80"
@@ -203,15 +199,15 @@ jobs:
 
 ## 5. .NET — OpenCover XML
 
-**Coverage report:** `TestResults/Coverage/coverage.opencover.xml`
+**Report:** `TestResults/Coverage/coverage.opencover.xml`
 
-Install Coverlet MSBuild in your test project. Replace the example project path with your actual test project path:
+Install Coverlet MSBuild:
 
 ```bash
 dotnet add path/to/Your.Tests.csproj package coverlet.msbuild
 ```
 
-.NET workflow for a single test project:
+Replace the example project path with your actual test project path.
 
 ```yaml
 name: .NET Coverage
@@ -229,16 +225,16 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
 
       - name: Restore dependencies
         run: dotnet restore path/to/Your.Tests.csproj
 
-      - name: Run tests and generate OpenCover report
+      - name: Run tests and generate report
         run: |
           mkdir -p TestResults/Coverage
           dotnet test path/to/Your.Tests.csproj --no-restore \
@@ -247,29 +243,43 @@ jobs:
             /p:CoverletOutput=TestResults/Coverage/
 
       - name: Check coverage
-        uses: shweta-borganve/coverage-gate@main
+        uses: shweta-borganve/coverage-gate@v1
         with:
           coverage-file: TestResults/Coverage/coverage.opencover.xml
           threshold: "80"
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-## Permissions
+## Security and Permissions
 
-The examples grant:
+- Pin third-party GitHub Actions to verified full 40-character commit SHAs.
+- Keep the release version in a comment for readability.
+- Update pinned SHAs through reviewed dependency updates.
 
-- `contents: read` for checking out repository code.
-- `pull-requests: write` for Coverage Gate pull request comments.
+Example:
 
-If you disable pull request comments, remove `pull-requests: write` and the `github-token` input.
+```yaml
+- uses: actions/checkout@<FULL_COMMIT_SHA> # v7
+```
 
-## Important Notes
+Replace the placeholder with the verified SHA from the official action repository.
+
+The examples use:
+
+| Permission | Purpose |
+|---|---|
+| `contents: read` | Repository checkout |
+| `pull-requests: write` | Pull request comments |
+
+Remove `pull-requests: write` and `github-token` if PR comments are disabled.
+
+## Notes
 
 - Generate the coverage report before running Coverage Gate.
-- The `coverage-file` path is relative to the repository workspace.
-- The threshold represents line coverage.
-- Branch coverage is reported separately when available; it is not currently enforced.
-- Changed-line coverage enforcement applies to pull requests.
-- The Docker Action does not currently support OpenCover XML or Istanbul / NYC JSON. Use the Composite Action for those formats.
-- These are workflow templates, not end-to-end tested sample applications. Adjust SDK versions, test commands, project paths, and report paths for your repository.
-- The JavaScript example uses Jest. Adapt the configuration and test command if your project uses another test runner.
+- Report paths are relative to the repository workspace.
+- Thresholds apply to line coverage.
+- Branch coverage is reported separately, not enforced.
+- Changed-line coverage applies to pull requests.
+- Docker does not support OpenCover XML or Istanbul / NYC JSON. Use the Composite Action for these formats.
+- These are workflow templates. Adjust SDK versions, commands, and paths for your project.
+- The JavaScript example uses Jest.

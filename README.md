@@ -1,34 +1,28 @@
 # Coverage Gate
 
-A lightweight, local-first GitHub Action for enforcing coverage, detecting regressions, and tracking coverage changes without external services.
+A lightweight, local-first GitHub Action to check code coverage, enforce thresholds, and detect coverage regressions.
+
+No dashboard, database, or external service required.
 
 ## Features
 
-- Overall, changed-line, and component coverage enforcement
-- Multiple coverage report parsing and merging
-- Coverage regression detection and branch coverage reporting
-- PR comments and GitHub Actions summaries
-- Coverage history and SVG badges
-- Composite and Docker Actions
-- Workspace and symlink safety checks
-
-## Quick Start
-
-```yaml
-- name: Check coverage
-  uses: shweta-borganve/coverage-gate@main
-  with:
-    coverage-file: coverage.xml
-    threshold: '80'
-    github-token: ${{ secrets.GITHUB_TOKEN }}
-```
-
-Use `@v1` after the major-version tag points to the latest release.
+- Overall line coverage threshold enforcement.
+- Changed-line coverage checks for pull requests.
+- Component-specific coverage thresholds.
+- Multiple coverage report support and merging.
+- Duplicate source lines counted only once.
+- Coverage regression detection against a baseline.
+- Branch coverage reporting (not enforced).
+- Pull request comments and GitHub Actions summaries.
+- Coverage history using GitHub Actions artifacts.
+- SVG coverage badge generation.
+- Composite and Docker Action support.
+- Workspace and symlink path safety checks.
 
 ## Supported Formats
 
 | Format | Composite | Docker |
-|---|:---:|:---:|
+|---|---|---|
 | Cobertura XML | Yes | Yes |
 | JaCoCo XML | Yes | Yes |
 | OpenCover XML | Yes | No |
@@ -37,91 +31,120 @@ Use `@v1` after the major-version tag points to the latest release.
 | Go coverprofile | Yes | Yes |
 | Istanbul / NYC JSON | Yes | No |
 
-Multiple reports can be comma-separated. Duplicate source lines are merged and counted once.
+Multiple report paths can be provided as comma-separated values.
+
+## Quick Start
+
+```yaml
+- name: Check coverage
+  uses: shweta-borganve/coverage-gate@v1
+  with:
+    coverage-file: coverage.xml
+    threshold: "80"
+```
 
 ## Configuration
 
 | Input | Default | Description |
 |---|---|---|
-| `coverage-file` | Required | Report path(s), comma-separated |
-| `threshold` | `80` | Overall coverage threshold (%) |
-| `component-thresholds` | Empty | JSON file/directory thresholds |
-| `changed-lines-threshold` | `0` | Changed-line threshold (%) |
-| `warning-margin` | `5` | Warning margin (percentage points) |
-| `baseline-coverage` | Empty | Regression baseline (%) |
+| `coverage-file` | Required | Coverage report path(s) |
+| `threshold` | `80` | Minimum overall coverage |
+| `component-thresholds` | Empty | Per-file or directory thresholds |
+| `changed-lines-threshold` | `0` | Minimum changed-line coverage |
+| `warning-margin` | `5` | Coverage warning margin |
+| `baseline-coverage` | Empty | Baseline for regression checks |
 | `max-regression` | `5` | Maximum allowed regression |
 | `github-token` | Empty | Token for PR comments |
 | `enable-pr-comment` | `true` | Enable PR comments |
 | `enable-coverage-trend` | `false` | Enable coverage history |
-| `history-token` | `github.token` | History artifact token |
+| `history-token` | Empty | Token for history retrieval; falls back to `github.token` |
 | `enable-coverage-badge` | `false` | Generate SVG badge |
 | `badge-output-path` | `coverage-badge.svg` | Badge output path |
 
-Example optional settings:
+### Outputs
 
-```yaml
-component-thresholds: |
-  {
-    "src/api/": 90,
-    "src/database/": 85
-  }
-changed-lines-threshold: '90'
-baseline-coverage: '85'
-max-regression: '5'
-enable-coverage-trend: 'true'
-enable-coverage-badge: 'true'
-badge-output-path: coverage-badge.svg
-```
-
-Changed-line enforcement applies to pull requests. Branch coverage is reported separately and is not currently enforced.
-
-## Outputs
-
-| Output | Description |
-|---|---|
-| `coverage` | Overall coverage (%) |
-| `threshold` | Configured threshold |
-| `passed` | Overall check result |
-| `changed-lines-coverage` | Changed-line coverage (%) |
-| `changed-lines-passed` | Changed-line check result |
+- `coverage` – Overall coverage percentage.
+- `threshold` – Configured threshold.
+- `passed` – Overall check result.
+- `changed-lines-coverage` – Changed-line coverage percentage.
+- `changed-lines-passed` – `true`, `false`, or `skipped`.
 
 ## Permissions
-
-Grant permissions only for enabled features:
 
 ```yaml
 permissions:
   contents: read
-  pull-requests: write  # PR comments
-  actions: read         # Coverage history
+  pull-requests: write # PR comments
+  actions: read        # Coverage history
 ```
 
-`github-token` is required for PR comments. `history-token` defaults to `github.token`.
+Only grant additional permissions when the corresponding feature is enabled.
 
-## Release Setup
+## Runtime Support
 
-The release workflow uses a GitHub App to update the `v1` tag after a new `v1.x.x` release.
+| Component | Python |
+|---|---|
+| Composite Action | 3.11 |
+| Docker Action (`docker/Dockerfile`) | 3.12 |
+| Development / CI Docker image (root `Dockerfile`) | 3.15 |
+| CI test matrix | 3.11, 3.12, 3.13 |
 
-- Required App permission: **Contents — Read and write**
-- **Workflows permission is not required.**
-- Install the App on the `coverage-gate` repository.
-- Add repository Actions secrets:
-  - `RELEASE_APP_ID`
-  - `RELEASE_APP_PRIVATE_KEY`
-
-The App token is generated only when the `v1` tag needs updating. Keep the private key secret.
+CI runs on GitHub-hosted Ubuntu 26.04 runners.
 
 ## Docker Action
 
 ```yaml
 - name: Check coverage
-  uses: shweta-borganve/coverage-gate/docker@main
+  uses: shweta-borganve/coverage-gate/docker@v1
   with:
     coverage-file: coverage.xml
-    threshold: '80'
+    threshold: "80"
 ```
 
-Requires Docker on the runner. Supports five coverage formats, multiple reports, and component thresholds. See [Docker documentation](docker/README.md).
+Docker supports Cobertura, JaCoCo, LCOV, Go coverprofile, and coverage.py JSON. PR comments and coverage history are Composite Action features.
+
+## Workflow Examples
+
+Coverage Gate supports Python, Java, JavaScript/TypeScript, Go, and .NET workflows.
+
+Generate the coverage report first, then pass its workspace-relative path to Coverage Gate.
+
+See [Workflow Examples](docs/workflow-examples.md) for language-specific configurations.
+
+**Security:** Examples should use current supported GitHub Actions versions. For production, pin third-party actions to verified full 40-character commit SHAs instead of relying only on version tags.
+
+Example:
+
+```yaml
+- uses: actions/checkout@<FULL_COMMIT_SHA> # v7
+```
+
+## Releases
+
+Releases are automated from `main` using **semantic-release** and Conventional Commits.
+
+| Commit | Release |
+|---|---|
+| `fix:` | Patch |
+| `feat:` | Minor |
+| Breaking change | Major |
+
+The release workflow:
+
+1. Analyzes commits and determines the version.
+2. Publishes the GitHub Release and generated notes.
+3. Runs a post-release smoke test.
+4. Updates the `v1` major tag using a GitHub App.
+
+**GitHub App configuration:**
+- Repository Contents permission: Read and write.
+- `RELEASE_APP_CLIENT_ID` – Repository Actions variable.
+- `RELEASE_APP_PRIVATE_KEY` – Repository Actions secret.
+- Workflows permission is not required.
+
+GitHub Releases are the official version history. A separate `CHANGELOG.md` is not maintained.
+
+[View Releases](https://github.com/shweta-borganve/coverage-gate/releases)
 
 ## Development
 
@@ -133,13 +156,29 @@ black --check .
 isort --check-only src tests
 ```
 
+Build the Docker Action:
+
+```bash
+docker build -f docker/Dockerfile -t coverage-gate:local .
+```
+
+## Community
+
+- [Contributing](CONTRIBUTING.md)
+- [Security Policy](SECURITY.md)
+- [Support](SUPPORT.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+
 ## Documentation
 
 - [Compatibility](docs/compatibility.md)
-- [Docker Action](docker/README.md)
 - [Workflow Examples](docs/workflow-examples.md)
+- [Docker Action](docker/README.md)
+- [Release Guide](docs/RELEASING.md)
 - [Roadmap](docs/ROADMAP.md)
 
 ## License
 
-[MIT](LICENSE) · [GitHub Repository](https://github.com/shweta-borganve/coverage-gate)
+[MIT License](LICENSE)
+
+**Repository:** https://github.com/shweta-borganve/coverage-gate
