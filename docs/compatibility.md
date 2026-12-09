@@ -5,11 +5,16 @@
 | Environment | Support |
 |---|---|
 | Composite Action | Python 3.11 |
-| Docker Action | Python 3.12 (`python:3.12-slim`) |
+| Docker Action | Python 3.12 (`docker/Dockerfile`, `python:3.12-slim`) |
+| Development and CI test Docker image | Python 3.15 (`Dockerfile`, `python:3.15-slim`) |
 | CI test matrix | Python 3.11, 3.12, 3.13 |
 | CI runner | GitHub-hosted Ubuntu 26.04 |
 
-The Composite Action does not require Docker. The Docker Action requires Docker on the runner. Both are built and tested in CI.
+The Composite Action does not require Docker. The Docker Action requires Docker on the runner.
+
+The root `Dockerfile` builds a development and CI test image. It is separate from the Docker Action image, which is built using `docker/Dockerfile`.
+
+Both Actions are built and tested in CI.
 
 ## Supported Coverage Formats
 
